@@ -192,13 +192,14 @@
     var gasAt = function (day) { return gas + 2 * Math.min(weeks, Math.ceil(day / 7)); };
     var earnAt = function (day) { return Math.round(claim * Math.min(1, day / end)); };
     var noteAt = function (d) {
+      var due = [];
       for (var i = 0; i < DAY_PLAN.length; i++) {
         var row = DAY_PLAN[i];
         var slot = row[1];
-        var due = slot === 'work' ? d % 7 === 0 : slot === 'check' ? d % 14 === 0 : slot === 'claim' ? d === end - 1 : slot === 'hold' || slot === 'ladder' || slot === 'exit' ? d === end : d === row[0];
-        if (due) return row[2];
+        var on = slot === 'work' ? d % 7 === 0 : slot === 'check' ? d % 14 === 0 : slot === 'claim' ? d === end - 1 : slot === 'hold' || slot === 'ladder' || slot === 'exit' ? d === end : d === row[0];
+        if (on) due.push(row[2]);
       }
-      return 'Hold the position; no action due.';
+      return due.length > 0 ? due.join('; ') : 'Hold the position; no action due.';
     };
     var days = [];
     for (var d = 1; d <= end; d++) days.push({ day: d, note: noteAt(d), gas: gasAt(d), earn: earnAt(d), net: earnAt(d) - gasAt(d) });

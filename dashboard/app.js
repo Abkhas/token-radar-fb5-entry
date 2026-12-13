@@ -14,10 +14,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
   // -- formatting
   var exact = FARM.exact;
   var compact = FARM.compact;
-  function pct(n) {
-    if (n === null || n === undefined || !isFinite(n)) return 'n/a';
-    return FARM.pct(n);
-  }
   function age(days) {
     if (days === null || days === undefined) return 'unlisted';
     if (days >= 365) return (days / 365).toFixed(1) + 'y';
