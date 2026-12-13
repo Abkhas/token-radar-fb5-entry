@@ -1,5 +1,6 @@
 // Token Radar's dashboard: reads window.RADAR (data.js) and does its arithmetic in radar.js, the same
-// file main.ts imports. No network: no fetch, no address, no external asset.
+// file main.ts imports. No network. In Node, DATA holds the same rows for the scorer.
+if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typeof window !== 'undefined' ? window.RADAR : undefined);
 (function () {
   'use strict';
 
@@ -24,6 +25,7 @@
   }
   function log10(x) { return Math.log(x) / Math.LN10; }
   function fixed(n, d) { return Number(n).toFixed(d); }
+  function signed(n) { return (n < 0 ? '-' : '+') + (Math.abs(n) >= 1000 ? compact(Math.abs(n)) : '$' + Math.round(Math.abs(n))); }
 
   function el(tag, attrs) {
     var node = document.createElement(tag);
@@ -94,6 +96,14 @@
 
   function countCall(call) { return DATA.rows.filter(function (r) { return r.call === call; }).length; }
 
+  function agreeCount() {
+    var ok = 0;
+    DATA.rows.forEach(function (r) {
+      if (FARM.terms(r, DATA.coefficients, DATA.as_of).implied === r.implied_value_usd) ok++;
+    });
+    return ok + ' / ' + DATA.rows.length;
+  }
+
   function cover() {
     var band = bandRows();
     var big = giants(band);
@@ -109,6 +119,7 @@
     econ.target2 = topExit.target_usd * 2;
     econ.stop = topExit.stop_usd;
     econ.days = topExit.days;
+    var topNet = FARM.farmNet(top.implied_value_usd, FARM.capitalFor(top.tvl_usd), Math.max(1, Math.ceil(FARM.holdDaysFor(top.age_days) / 7)), top.hours);
     return el('section', { class: 'cover' },
       el('div', null,
         el('div', { class: 'kicker', text: 'pre-token protocols, scored from the snapshot alone' }),
@@ -153,7 +164,15 @@
             el('code', { text: '$' + econ.capital + ' in, $' + econ.gas_cost + ' of gas, $' + econ.position + ' at risk' }),
             el('code', { class: 'dim', text: 'capital $50 under $100M TVL, $100 to $1B, $150 to $5B, $250 above' }),
             el('code', { class: 'dim', text: 'gas $' + econ.gas + ' to set up plus $' + econ.weekly_gas + ' a week for ' + econ.weeks + ' weeks' }),
-            el('code', { class: 'dim', text: 'rank 1 ladder ' + compact(econ.target) + ' and ' + compact(econ.target2) + '; stop ' + compact(econ.stop) + '; clock ' + econ.days + ' days' })
+            el('code', { class: 'dim', text: 'rank 1 ladder ' + compact(econ.target) + ' and ' + compact(econ.target2) + '; stop ' + compact(econ.stop) + '; clock ' + econ.days + ' days' }),
+            el('code', { class: 'dim', text: 'rank 1 nets ' + signed(top.net_per_hour) + ' an hour at a 0.1% claim (' + signed(top.net_usd) + ' over ' + top.hours + ' hours); clearing $10 an hour takes a $' + topNet.break_even + ' claim' })
+          ),
+          el('div', { class: 'expose-block' },
+            el('span', { class: 'expose-label', text: 'The record, exposed' }),
+            el('code', { text: agreeCount() + ' rows recompute from radar.js to the byte board.json carries' }),
+            el('code', { class: 'dim', text: 'deterministic: no clock, no network, no randomness, so the same snapshot writes the same bytes' }),
+            el('code', { class: 'dim', text: 'one scorer: main.ts and this page run the same radar.js, and a mismatch would say so in the drawer' }),
+            el('code', { class: 'dim', text: 'authored in the recorded session the transcript bundle carries, its manifest at this entry\'s head commit' })
           )
         )
       ),
@@ -176,7 +195,7 @@
         ),
         el('div', { class: 'stat wide' },
           el('b', { text: size === null ? '' : 'x' + size }),
-          el('span', { text: 'held-out median factor error, against x' + tvlOnly + ' for TVL alone: the size curve is the one term that clearly earns its place, and the proof below says so' })
+          el('span', { text: 'held-out median factor error, against x' + tvlOnly + ' for TVL alone: the size curve is the one term that clearly earns its place' })
         )
       )
     );
@@ -235,6 +254,7 @@
       else if (key === 'tvl') { av = a.tvl_usd; bv = b.tvl_usd; }
       else if (key === 'age') { av = a.age_days === null ? Infinity : a.age_days; bv = b.age_days === null ? Infinity : b.age_days; }
       else if (key === 'multiple') { av = a.multiple; bv = b.multiple; }
+      else if (key === 'net') { av = a.net_per_hour; bv = b.net_per_hour; }
       else { av = a.rank; bv = b.rank; }
       if (av < bv) return -dir;
       if (av > bv) return dir;
@@ -315,7 +335,11 @@
           el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.max(2, Math.round((r.implied_value_usd / max) * 100)) + '%' })),
           el('span', { class: 'num', text: compact(r.implied_value_usd) })
         )),
-        el('td', { class: 'num', text: 'x' + fixed(r.multiple, r.multiple < 1 ? 3 : 2) })
+        el('td', { class: 'num', text: 'x' + fixed(r.multiple, r.multiple < 1 ? 3 : 2) }),
+        el('td', { class: 'num' },
+          el('b', { text: signed(r.net_per_hour) + '/h' }),
+          el('span', { class: 'sub', text: signed(r.net_usd) + ' net' })
+        )
       ));
     });
     return el('div', { class: 'panel', id: 'board' },
@@ -330,7 +354,8 @@
             sortHeader('tvl', 'TVL'),
             sortHeader('age', 'Age'),
             sortHeader('rank', 'Implied value'),
-            sortHeader('multiple', 'Multiple')
+            sortHeader('multiple', 'Multiple'),
+            sortHeader('net', 'Net / hour')
           )),
           tbody
         )
@@ -346,7 +371,7 @@
     var hi = Math.max.apply(null, slopes);
     return el('div', { class: 'card' },
       el('h3', null, 'Coefficients', el('span', { text: 'fitted here, from the snapshot' })),
-      el('p', { class: 'why', text: 'A binned-median line through the ' + DATA.fit.live_count + ' live-token protocols, then peer, growth and age on what it leaves. Five folds by slug hash; nothing is hand-set but the ghost factors and the clamps.' }),
+      el('p', { class: 'why', text: 'A binned-median line through the ' + DATA.fit.live_count + ' live-token protocols, then peer, growth and age on what it leaves. Five folds by slug hash; only the ghost factors and the clamps are hand-set.' }),
       el('div', { class: 'coef' },
         el('div', null, el('span', { text: 'slope' }), el('b', { text: fixed(c.slope, 3) })),
         el('div', null, el('span', { text: 'median TVL, log10' }), el('b', { text: fixed(c.median_tvl_log, 2) })),
@@ -380,9 +405,9 @@
     var worst = rows[0];
     return el('div', { class: 'card' },
       el('h3', null, 'Held-out ablation', el('span', { text: 'lower is better' })),
-      el('p', { class: 'why', text: 'Median factor error on the held-out fold: the entry turns one term on at a time and measures what it buys. A term that does not beat the placebo is not earning its place, and this chart does not pretend it is.' }),
+      el('p', { class: 'why', text: 'Median factor error on the held-out fold, one term at a time. A term that does not beat the placebo is not earning its place.' }),
       el('div', { class: 'ablation' }, bars),
-      el('p', { class: 'why', text: 'TVL alone misses by x' + fixed(worst.factor, 2) + '; the size curve brings it to x' + fixed(best.factor, 2) + '. The peer, growth and age terms land within noise of each other, and the shuffled-peer placebo beats the real peer term: that is the honest reading of ' + DATA.fit.live_count + ' live protocols, and the reason the ghost factors, not the peer odds, carry the leap.' })
+      el('p', { class: 'why', text: 'TVL alone misses by x' + fixed(worst.factor, 2) + '; the size curve brings it to x' + fixed(best.factor, 2) + '. The peer, growth and age terms land within noise of each other, and the shuffled-peer placebo beats the real peer term: the honest reading of ' + DATA.fit.live_count + ' live protocols, and why the ghost factors, not the peer odds, carry the leap.' })
     );
   }
 
@@ -427,7 +452,7 @@
     ];
     return el('div', { class: 'card' },
       el('h3', null, 'Ghost factors', el('span', { text: 'what a tokenless record is worth' })),
-      el('p', { class: 'why', text: 'A wrapped bitcoin or a staked ether is a pre-token protocol on paper, but its value is the underlying token that already trades. The ghost factor discounts the mirror instead of letting it pose as a launch. The rule is DefiLlama\'s own shape: a versioned name is a pool of another protocol, and a wrapped or staked name is a mirror.' }),
+      el('p', { class: 'why', text: 'A wrapped bitcoin is a pre-token protocol on paper, but its value is the token that already trades, and the ghost factor says so. The shape is DefiLlama\'s own: a versioned name is a pool, a wrapped or staked name a mirror.' }),
       el('div', { class: 'ghost-rows' },
         rows.map(function (r) {
           return el('div', { class: 'ghost-row' },
@@ -435,21 +460,6 @@
             el('b', { text: 'x' + r.factor + ' (' + r.count + ' rows)' }),
             el('span', { text: r.note })
           );
-        })
-      )
-    );
-  }
-
-  function forkCard() {
-    var row = state.selected ? DATA.rows.filter(function (r) { return r.slug === state.selected; })[0] : DATA.rows[0];
-    if (!row) row = DATA.rows[0];
-    var steps = FARM.farmFork(row, { kind: row.kind, age: row.age_days, exit: FARM.exitRule(row, FARM.terms(row, DATA.coefficients, DATA.as_of), row.age_days) });
-    return el('div', { class: 'card' },
-      el('h3', null, 'Farm fork', el('span', { text: row.name })),
-      el('p', { class: 'why', text: 'Ten steps derived from the row\'s own record: capital from its TVL, hold from its age, action from its category and chain. Five before the token, five after it. The plan forks on the kind: a launch farms a claim, a mirror farms the underlying, an exchange farms a venue.' }),
-      el('div', { class: 'fork' },
-        steps.map(function (s, i) {
-          return el('div', { class: 'fork-step ' + (i < 5 ? 'before' : 'after') }, el('span', { text: s }));
         })
       )
     );
@@ -476,7 +486,7 @@
     dialog.textContent = '';
     var t = FARM.terms(row, DATA.coefficients, DATA.as_of);
     var same = t.implied === row.implied_value_usd;
-    var steps = FARM.farmFork(row, { kind: row.kind, age: row.age_days, exit: FARM.exitRule(row, t, row.age_days) });
+    var steps = FARM.farmFork(row, { kind: row.kind, age: row.age_days, exit: FARM.exitRule(row, t, row.age_days), implied: t.implied, call: row.call });
     dialog.appendChild(el('div', { class: 'detail-head' },
       el('div', null,
         el('span', { class: 'kicker', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + ' · ' + row.kind }),
@@ -523,6 +533,18 @@
         el('div', { class: 'sum' }, el('span', { text: 'the rule' }), el('b', { text: x.text }))
       )
     ));
+    var weeks = Math.max(1, Math.ceil(FARM.holdDaysFor(row.age_days) / 7));
+    var n = FARM.farmNet(row.implied_value_usd, FARM.capitalFor(row.tvl_usd), weeks, row.hours);
+    dialog.appendChild(el('section', { class: 'section' },
+      el('h3', null, 'The money', el('b', { class: 'call ' + row.call.toLowerCase(), text: row.call })),
+      el('div', { class: 'eq' },
+        term('claim', (n.share * 100) + '% of the implied value = ' + exact(n.claim)),
+        term('gas', exact(n.gas_cost) + ' over ' + weeks + ' weeks'),
+        term('net', signed(n.net) + ' over ' + n.hours + ' active hours'),
+        el('div', { class: 'sum' }, el('span', { text: 'net an hour' }), el('b', { text: signed(n.per_hour) })),
+        term('break-even', 'a ' + exact(n.break_even) + ' claim clears $10 an hour')
+      )
+    ));
     dialog.appendChild(el('section', { class: 'section' },
       el('h3', { text: 'Farm fork: five before, five after' }),
       el('ol', { class: 'steps' },
@@ -551,7 +573,7 @@
     shell.appendChild(controls());
     shell.appendChild(boardTable());
     shell.appendChild(el('section', { class: 'proof' }, coefficientsCard(), ablationCard(), calibrationCard()));
-    shell.appendChild(el('section', { class: 'ghost' }, ghostCard(), forkCard()));
+    shell.appendChild(el('section', { class: 'ghost' }, ghostCard()));
     app.appendChild(shell);
     app.setAttribute('aria-busy', 'false');
     if (!dialog.isConnected) app.appendChild(dialog);

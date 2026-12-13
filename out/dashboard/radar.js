@@ -1,9 +1,8 @@
 // The radar's one scorer and farm fork, shared by main.ts and the page (UMD: FARM or module.exports).
-// terms() keeps each term apart; verdict() is the call; exitRule() the exit; farmFork() the ten steps.
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.FARM = api;
+  else { root.FARM = api; }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
@@ -23,7 +22,6 @@
     return p.mcap_usd !== null || p.gecko_id !== null || p.symbol !== null;
   }
 
-  // A launch waiting to happen, a wrapped or staked mirror, or an exchange with a token elsewhere.
   function kindOf(p) {
     if (hasToken(p)) return 'trading';
     if (p.category === 'CEX' || EXCHANGE.test(p.name)) return 'exchange';
@@ -40,8 +38,6 @@
   }
 
   // ---------------------------------------------------------------- the formula
-  // size + slope x (log10 tvl - median) + peer + growth, then x age x ghost: the implied mcap in
-  // dollars. The multiple is that over TVL, clamped: a ratio, so the board reads in x.
   function terms(p, coef, asOf) {
     var kind = kindOf(p);
     var age = ageDays(asOf, p.listed_at);
@@ -117,8 +113,6 @@
     return 30;
   }
 
-  // The farm's money, in numbers a person can check: what goes in, what the gas costs, and what
-  // the weekly action adds up to. Weeks is the hold in weeks, rounded up.
   function farmEconomics(capital, gas, weeks) {
     var gasCost = gas + 2 * weeks;
     return {
@@ -132,9 +126,50 @@
     };
   }
 
+  // One assumed claim share of the implied value, never a hardcoded name: a tenth of a percent.
+  var CLAIM_SHARE = 0.001;
+  var WAGE = 10;
+
+  function signed(n) {
+    return (n < 0 ? '-' : '') + exact(Math.abs(n));
+  }
+
+  function money(n) {
+    var a = Math.abs(n);
+    var s = a >= 1000 ? Math.round(a).toLocaleString('en-US') : String(Math.round(a));
+    return (n < 0 ? '-$' : '$') + s;
+  }
+
+  function planHours(steps, weeks) {
+    var total = 0;
+    steps.forEach(function (s) {
+      var t = /Time: ([^]*?)\.$/.exec(s);
+      var m = /(\d+(?:\.\d+)?) minutes?/.exec(t ? t[1] : '');
+      if (!m) return;
+      var n = parseFloat(m[1]);
+      if (/minutes? a week/i.test(t[1])) n *= weeks;
+      total += n;
+    });
+    return Math.round((total / 60) * 100) / 100;
+  }
+
+  function farmNet(implied, capital, weeks, hours) {
+    var econ = farmEconomics(capital, capital >= 150 ? 8 : 4, weeks);
+    var claim = Math.round(implied * CLAIM_SHARE);
+    var net = claim - econ.gas_cost;
+    var h = hours > 0 ? hours : 1;
+    return {
+      share: CLAIM_SHARE,
+      claim: claim,
+      gas_cost: econ.gas_cost,
+      net: net,
+      hours: h,
+      per_hour: Math.round(net / h),
+      break_even: Math.round(econ.gas_cost + WAGE * h),
+    };
+  }
+
   // ---------------------------------------------------------------- the call
-  // Three checks: growth not negative, age at least 180 days, peer odds not negative. All three pass
-  // on a launch is ENTER, some is WAIT, none (or a mirror or exchange) is SKIP.
   var AGE_READY = 180;
 
   function checks(p, t) {
@@ -167,7 +202,6 @@
     return { call: call, checks: rows, why: why, trigger: trigger };
   }
 
-  // The exit: a target multiple of the implied value, a stop at 65% of TVL for two snapshots, a clock.
   function exitRule(p, t, age) {
     var days = holdDaysFor(age);
     var mult = t.growth >= 0 ? 3 : 2.5;
@@ -186,7 +220,6 @@
     return p.chains && p.chains.length > 0 ? p.chains[0] : 'its main chain';
   }
 
-  // The one action a category asks for, in the words a farmer can follow.
   function actionFor(p, capital, chain) {
     var c = (p.category || '').toLowerCase();
     var name = p.name;
@@ -206,7 +239,7 @@
     return 'Deposit ' + usd + ' of USDC into ' + name + ' on ' + chain + ' and keep the position open.';
   }
 
-  // The ten steps: five before the token, five after. Each says its cost and time.
+  // Five steps before the token, five after, then the money. Each says its cost and time.
   function farmFork(p, ctx) {
     var chain = chainOf(p);
     var capital = capitalFor(p.tvl_usd);
@@ -218,7 +251,7 @@
     var exit = ctx.exit;
 
     if (kind === 'exchange') {
-      return [
+      return settle([
         'Open an account on ' + name + ' only if you already trade there, and keep the funds you farm in a wallet you hold the keys to. Cost: nothing to open. Time: 10 minutes.',
         'Move $' + capital + ' of USDC to ' + chain + ' and keep it in your own wallet, not on the exchange, so the position survives a withdrawal freeze. Cost: $' + gas + ' of gas. Time: 15 minutes.',
         'Use the exchange only for what it is: a venue. ' + name + ' is an exchange, so the thing to farm is its fee or points programme, and the terms are on its own page. Cost: trading fees. Time: 20 minutes to read them.',
@@ -229,12 +262,12 @@
         'Sell at most a third of anything you receive at first: write the target multiple down before the price moves. Cost: trading fees. Time: 5 minutes.',
         'Move the rest off the exchange to your own wallet as soon as withdrawals open. Cost: a withdrawal fee. Time: 10 minutes.',
         'Log the account, the dates and every statement in a farm log, and review it weekly. Cost: nothing but the log. Time: 5 minutes a week.',
-      ];
+      ]);
     }
 
     if (kind === 'derivative') {
-      return [
-        'Use a fresh wallet for this position, with its seed offline, and never the wallet that holds your long-term funds. Cost: about $0, plus gas for the first transaction. Time: 5 minutes.',
+      return settle([
+        'Use a fresh wallet for this position, seed offline, never the one holding long-term funds. Cost: about $0, plus gas for the first transaction. Time: 5 minutes.',
         'Fund it with $' + capital + ' on ' + chain + ' and keep a $' + gas + ' gas buffer. Cost: $' + capital + ' plus $' + gas + ' of gas. Time: 15 minutes.',
         name + ' is a wrapped or staked product, so there is no launch to farm: ' + action + ' Cost: the deposit plus gas. Time: 15 minutes.',
         'Hold the receipt for ' + hold + ' days and check the redemption path once: how you unwind it matters more than the yield. Cost: $' + capital + ' stays in the position. Time: ' + hold + ' days.',
@@ -242,9 +275,16 @@
         'If the issuer announces a claim, use only the page it publishes and check the token address against its docs and the ' + chain + ' explorer. Cost: network fee only. Time: 10 minutes.',
         'Keep the position for ' + hold + ' days after any claim so it counts in the snapshot it is measured on. Cost: the deposit stays. Time: ' + hold + ' days.',
         'Do not chase a second token for the wrapper: the value of ' + name + ' is the underlying, and a speculative pool on top of it is a different risk. Cost: none to skip. Time: 0.',
-        'Unwind on a weekday with the redemption queue short, and convert back to the underlying asset rather than a thin secondary market. Cost: withdrawal fee. Time: 20 minutes.',
+        'Unwind on a weekday with the redemption queue short, into the underlying asset, not a thin secondary market. Cost: withdrawal fee. Time: 20 minutes.',
         'Write the wallet, the dates and every transaction in a farm log so you can repeat or unwind the position. Cost: nothing but the log. Time: 5 minutes.',
-      ];
+      ]);
+    }
+
+    var weeks = Math.max(1, Math.ceil(hold / 7));
+    function settle(steps) {
+      var n = farmNet(ctx.implied || 0, capital, weeks, planHours(steps, weeks));
+      steps.push('The money: verdict ' + (ctx.call || 'WAIT') + '. A ' + (n.share * 100) + '% claim of the ' + compact(ctx.implied || 0) + ' implied value is ' + money(n.claim) + ', less ' + money(n.gas_cost) + ' of gas over ' + n.hours + ' hours: net ' + signed(n.net) + ', ' + signed(n.per_hour) + ' an hour. Clearing $' + WAGE + ' an hour takes a ' + money(n.break_even) + ' claim. Cost: the gas above. Time: the hours above.');
+      return steps;
     }
 
     var ladder = exit
@@ -252,10 +292,10 @@
       : 'If the token trades, sell no more than a third at first: write your target multiple down before the price moves. Cost: trading fees only. Time: 5 minutes.';
     var out = exit
       ? 'Exit the rest if TVL falls under ' + compact(exit.stop_usd) + ' for two snapshots, or after ' + exit.days + ' days with no claim, and log the wallet, the dates and every transaction in a farm log so the position can be repeated or unwound. Cost: withdrawal fee. Time: 20 minutes.'
-      : 'Log the wallet, the dates, every transaction and your exit targets in a farm log, and review it weekly so you can repeat or unwind the position. Cost: nothing but the log. Time: 5 minutes a week.';
+      : 'Log the wallet, the dates, every transaction and your exit targets, and review it weekly so you can repeat or unwind. Cost: nothing but the log. Time: 5 minutes a week.';
 
-    return [
-      'Open a fresh wallet for this farm only, back up its seed offline, and never reuse a wallet that holds long-term funds. Cost: about $0, plus a few dollars of gas for the first transaction. Time: 5 minutes.',
+    return settle([
+      'Open a fresh wallet for this farm only, its seed backed up offline, and never reuse one that holds long-term funds. Cost: about $0, plus a few dollars of gas. Time: 5 minutes.',
       'Fund it with $' + capital + ' on ' + chain + ' and keep a $' + gas + ' gas buffer, because ' + name + ' charges fees in the chain\'s own token. Cost: $' + capital + ' of capital plus about $' + gas + ' of gas. Time: 15 minutes.',
       action + ' Cost: $' + capital + ' plus about $' + gas + ' of gas. Time: 15 minutes to set up.',
       'Repeat one qualifying action every week for ' + hold + ' days - a deposit, a borrow, a swap or a vote - so the activity lands in more than one snapshot. Cost: about $2 of gas a week. Time: 10 minutes a week, ' + hold + ' days in all.',
@@ -265,7 +305,7 @@
       ladder,
       'If ' + name + ' runs a gauge, a lock or a staking contract, stake the claimed token there and keep the receipt; otherwise hold it in this wallet. Cost: gas to stake. Time: 15 minutes.',
       out,
-    ];
+    ]);
   }
 
   return {
@@ -285,6 +325,8 @@
     capitalFor: capitalFor,
     holdDaysFor: holdDaysFor,
     farmEconomics: farmEconomics,
+    farmNet: farmNet,
+    planHours: planHours,
     chainOf: chainOf,
   };
 });

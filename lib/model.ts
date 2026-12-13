@@ -166,6 +166,9 @@ export interface BoardRow {
   exit_stop_usd: number;
   exit_days: number;
   farm_steps: string[];
+  net_usd: number;
+  hours: number;
+  net_per_hour: number;
 }
 
 /** The dashboard's compact view of one row, with farm plans generated in the page. */
@@ -189,6 +192,9 @@ export interface RadarRow {
   exit_target_usd: number;
   exit_stop_usd: number;
   exit_days: number;
+  net_usd: number;
+  hours: number;
+  net_per_hour: number;
 }
 
 /** A live-token protocol: it already trades, so the page shows the market's own value, not a model's. */
@@ -479,8 +485,8 @@ export function stepText(step: FarmStep): string {
 }
 
 /** The farm steps of one protocol, split into their action, cost and time. */
-export function farmSteps(p: SnapshotProtocol, age: number | null, kind: string, exit: ExitRule | null = null): FarmStep[] {
-  const steps = farmFork(p, { kind, age, exit });
+export function farmSteps(p: SnapshotProtocol, age: number | null, kind: string, exit: ExitRule | null = null, implied = 0, call = 'WAIT'): FarmStep[] {
+  const steps = farmFork(p, { kind, age, exit, implied, call });
   return steps.map((line) => {
     const m = /^(.*?) Cost: (.*?)\. Time: (.*?)\.$/s.exec(line);
     if (m === null) return { text: line, cost: 'as the step says', time: 'as the step says' };
@@ -536,14 +542,24 @@ export function buildBoard(snapshot: Snapshot, coefficients: Coefficients): Boar
       ghost_factor: s.t.ghost,
       multiple: round6(s.t.mult),
     },
-    farm_steps: farmSteps(s.p, s.age, s.t.kind, s.exit).map(stepText),
+    farm_steps: farmSteps(s.p, s.age, s.t.kind, s.exit, s.t.implied, s.call.call).map(stepText),
     call: s.call.call,
     call_why: s.call.why,
     call_trigger: s.call.trigger,
     exit_target_usd: s.exit.target_usd,
     exit_stop_usd: s.exit.stop_usd,
     exit_days: s.exit.days,
+    ...netOf(s),
   }));
+}
+
+/** The plan's money for one scored row: its net, its hours and its net an hour. */
+function netOf(s: { p: SnapshotProtocol; t: Terms; age: number | null; call: Call; exit: Exit }): { net_usd: number; hours: number; net_per_hour: number } {
+  const capital = RADAR.capitalFor(s.p.tvl_usd);
+  const weeks = Math.max(1, Math.ceil(RADAR.holdDaysFor(s.age) / 7));
+  const steps = farmSteps(s.p, s.age, s.t.kind, s.exit, s.t.implied, s.call.call).map(stepText);
+  const n = RADAR.farmNet(s.t.implied, capital, weeks, RADAR.planHours(steps, weeks));
+  return { net_usd: n.net, hours: n.hours, net_per_hour: n.per_hour };
 }
 
 /** The live-token protocols, by market cap, for the dashboard's Live token view. */
@@ -585,6 +601,9 @@ export function radarRow(row: BoardRow): RadarRow {
     exit_target_usd: row.exit_target_usd,
     exit_stop_usd: row.exit_stop_usd,
     exit_days: row.exit_days,
+    net_usd: row.net_usd,
+    hours: row.hours,
+    net_per_hour: row.net_per_hour,
   };
 }
 
@@ -672,6 +691,7 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
     if (steps.length < 3 || steps.length > 12) return `${r.slug} has ${steps.length} farm steps`;
     for (const s of steps) if (s.length < 20 || s.length > 600) return `${r.slug} has a farm step of ${s.length} characters`;
     if (!Number.isSafeInteger(r.implied_value_usd) || r.implied_value_usd <= 0) return `${r.slug} has implied value ${r.implied_value_usd}`;
+    if (!Number.isFinite(r.net_per_hour) || r.hours <= 0) return `${r.slug} has net ${r.net_usd} over ${r.hours} hours`;
   }
   return null;
 }
