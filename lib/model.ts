@@ -14,7 +14,8 @@
 //   growth = growth_w x clamp(change_7d / 100, -0.6, 1.2)
 //   age    = (age_floor + age_span x min(age, 1095) / 1095) x 10^(age_k x (log10 max(30, age) - 2.5))
 //   ghost  = 1 launch | 0.04 wrapped/staked mirror | 0.02 exchange
-//   mult   = clamp(10^(size + peer + growth) x age, 0.005, 40) x ghost
+//   implied = 10^(size + peer + growth) x age x ghost          the predicted market cap, dollars
+//   mult    = clamp(implied / tvl, 0.005, 40)                  a ratio: the board reads it in x
 //
 // Every coefficient is fitted at run time from the snapshot's own live-token protocols, in log-log
 // space with binned medians, and the fit is split five ways by slug hash so the ablation and the

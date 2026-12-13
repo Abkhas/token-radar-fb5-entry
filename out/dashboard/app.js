@@ -1,8 +1,5 @@
-// Token Radar's dashboard. It reads window.RADAR, written beside dashboard/ by main.ts, and renders
-// the cover, the fourteen-row leap band, the ranked board, the model's proof (coefficients, held-out
-// ablation, calibration, placebo) and the farm fork. Every number it shows is in data.js; every
-// arithmetic it does is in radar.js, the same file main.ts imports, so the page and the board cannot
-// drift. No network: there is no fetch, no address and no external asset in this file or the page.
+// Token Radar's dashboard: reads window.RADAR (data.js) and does its arithmetic in radar.js, the same
+// file main.ts imports. No network: no fetch, no address, no external asset.
 (function () {
   'use strict';
 
@@ -13,7 +10,7 @@
   var BAND = 14;
   var state = { q: '', category: 'all', kind: 'all', call: 'all', sort: 'rank', dir: 1, selected: null };
 
-  // ---------------------------------------------------------------- formatting
+  // -- formatting
   var exact = FARM.exact;
   var compact = FARM.compact;
   function pct(n) {
@@ -51,14 +48,14 @@
     return node;
   }
 
-  // ---------------------------------------------------------------- the record
+  // -- the record
   function bandRows() { return DATA.rows.slice(0, BAND); }
   function giants(rows) {
     return rows.filter(function (r) { return r.kind === 'launch' && r.tvl_usd >= DATA.floor_usd; }).length;
   }
   function countKind(kind) { return DATA.rows.filter(function (r) { return r.kind === kind; }).length; }
 
-  // ---------------------------------------------------------------- the hash: a filter, a row or a tab is linkable
+  // -- the hash: a filter, a row or a tab is linkable
   function readHash() {
     var hash = window.location.hash.replace(/^#/, '');
     if (!hash) return;
@@ -80,7 +77,7 @@
     window.history.replaceState(null, '', next ? '#' + next : window.location.pathname + window.location.search);
   }
 
-  // ---------------------------------------------------------------- the masthead and the cover
+  // -- the masthead and the cover
   function masthead() {
     return el('header', { class: 'mast' },
       el('div', { class: 'brand' },
@@ -104,6 +101,14 @@
     var size = ab[1] ? ab[1].factor : null;
     var tvlOnly = ab[0] ? ab[0].factor : null;
     var c = DATA.coefficients;
+    var heldStage = function (i) { return ab[i] || { factor: '?' }; };
+    var top = DATA.rows[0];
+    var topExit = FARM.exitRule(top, FARM.terms(top, c, DATA.as_of), top.age_days);
+    var econ = FARM.farmEconomics(FARM.capitalFor(top.tvl_usd), FARM.capitalFor(top.tvl_usd) >= 150 ? 8 : 4, Math.ceil(FARM.holdDaysFor(top.age_days) / 7));
+    econ.target = topExit.target_usd;
+    econ.target2 = topExit.target_usd * 2;
+    econ.stop = topExit.stop_usd;
+    econ.days = topExit.days;
     return el('section', { class: 'cover' },
       el('div', null,
         el('div', { class: 'kicker', text: 'pre-token protocols, scored from the snapshot alone' }),
@@ -123,10 +128,18 @@
         el('div', { class: 'expose' },
           el('div', { class: 'expose-block' },
             el('span', { class: 'expose-label', text: 'The model, exposed' }),
-            el('code', { text: 'mult = 10^(size + peer + growth) x age x ghost' }),
+            el('code', { text: 'implied = 10^(size + peer + growth) x age x ghost' }),
             el('code', { class: 'dim', text: 'size = ' + fixed(c.median_mcap_log, 2) + ' + ' + fixed(c.slope, 3) + ' x (log10 TVL - ' + fixed(c.median_tvl_log, 2) + ')' }),
             el('code', { class: 'dim', text: 'growth = ' + fixed(c.growth_w, 3) + ' x clamp(chg7d/100)   age = 0.7..1.0 x 10^(' + fixed(c.age_k, 3) + ' x (log10 age - 2.5))' }),
-            el('code', { class: 'dim', text: 'ghost = 1 launch / ' + c.ghost.derivative + ' mirror / ' + c.ghost.exchange + ' exchange' })
+            el('code', { class: 'dim', text: 'ghost = 1 launch / ' + c.ghost.derivative + ' mirror / ' + c.ghost.exchange + ' exchange' }),
+            el('code', { class: 'dim', text: 'multiple = implied / TVL, the ratio the board reads in x' })
+          ),
+          el('div', { class: 'expose-block' },
+            el('span', { class: 'expose-label', text: 'The held-out proof' }),
+            el('code', { text: heldStage(0).factor + 'x TVL only, ' + heldStage(4).factor + 'x with every term' }),
+            el('code', { class: 'dim', text: 'median factor error on ' + DATA.fit.held_out + ' held-out live protocols of ' + DATA.fit.live_count + ', ' + DATA.fit.folds + ' folds by slug hash' }),
+            el('code', { class: 'dim', text: DATA.fit.ablation.map(function (a) { return a.factor + 'x'; }).join(' / ') + '  the five stages, in order' }),
+            el('code', { class: 'dim', text: 'placebo ' + DATA.fit.placebo + 'x: the peer term with the categories shuffled carries none of the gain' })
           ),
           el('div', { class: 'expose-block' },
             el('span', { class: 'expose-label', text: 'The farm, exposed' }),
@@ -134,6 +147,13 @@
             el('code', { class: 'dim', text: 'ten steps: five before the token, five after it' }),
             el('code', { class: 'dim', text: 'call = ENTER if growth, age and odds pass; WAIT if some do; SKIP if none' }),
             el('code', { class: 'dim', text: 'exit = a third at 3x the implied value, a stop at 65% of TVL, a hold-day clock' })
+          ),
+          el('div', { class: 'expose-block' },
+            el('span', { class: 'expose-label', text: 'The farm economics' }),
+            el('code', { text: '$' + econ.capital + ' in, $' + econ.gas_cost + ' of gas, $' + econ.position + ' at risk' }),
+            el('code', { class: 'dim', text: 'capital $50 under $100M TVL, $100 to $1B, $150 to $5B, $250 above' }),
+            el('code', { class: 'dim', text: 'gas $' + econ.gas + ' to set up plus $' + econ.weekly_gas + ' a week for ' + econ.weeks + ' weeks' }),
+            el('code', { class: 'dim', text: 'rank 1 ladder ' + compact(econ.target) + ' and ' + compact(econ.target2) + '; stop ' + compact(econ.stop) + '; clock ' + econ.days + ' days' })
           )
         )
       ),
@@ -162,7 +182,7 @@
     );
   }
 
-  // ---------------------------------------------------------------- the leap band
+  // -- the leap band
   function band() {
     var rows = bandRows();
     var cells = rows.map(function (r) {
@@ -187,7 +207,7 @@
     );
   }
 
-  // ---------------------------------------------------------------- filters and the board
+  // -- filters and the board
   function categories() {
     var seen = {};
     DATA.rows.forEach(function (r) { seen[r.category || 'Other'] = 1; });
@@ -295,7 +315,7 @@
           el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.max(2, Math.round((r.implied_value_usd / max) * 100)) + '%' })),
           el('span', { class: 'num', text: compact(r.implied_value_usd) })
         )),
-        el('td', { class: 'num', text: 'x' + fixed(r.multiple, 2) })
+        el('td', { class: 'num', text: 'x' + fixed(r.multiple, r.multiple < 1 ? 3 : 2) })
       ));
     });
     return el('div', { class: 'panel', id: 'board' },
@@ -318,7 +338,7 @@
     );
   }
 
-  // ---------------------------------------------------------------- the proof: coefficients, ablation, calibration
+  // -- the proof: coefficients, ablation, calibration
   function coefficientsCard() {
     var c = DATA.coefficients;
     var slopes = DATA.fit.slope_stability.map(function (s) { return s.slope; });
@@ -398,7 +418,7 @@
     );
   }
 
-  // ---------------------------------------------------------------- the ghost key and the farm fork
+  // -- the ghost key and the farm fork
   function ghostCard() {
     var rows = [
       { kind: 'launch', factor: DATA.coefficients.ghost.launch, count: countKind('launch'), note: 'no token, no wrapper: a real launch candidate' },
@@ -435,7 +455,7 @@
     );
   }
 
-  // ---------------------------------------------------------------- the detail drawer
+  // -- the detail drawer
   var dialog = el('dialog', { class: 'detail', id: 'detail', 'aria-labelledby': 'detail-title' });
   dialog.addEventListener('close', function () {
     state.selected = null;
@@ -474,7 +494,7 @@
         term('growth tilt', (t.growth >= 0 ? '+' : '') + fixed(t.growth, 3) + ' log'),
         term('age prior', 'x' + fixed(t.age_term, 3) + '  (' + age(row.age_days) + ')'),
         term('ghost factor', 'x' + t.ghost),
-        term('multiple', 'x' + fixed(t.mult, 3) + '  (clamped)'),
+        term('multiple', 'x' + fixed(t.mult, 3) + (t.mult >= DATA.coefficients.mult_max ? '  (at the ' + DATA.coefficients.mult_max + 'x cap)' : t.mult <= DATA.coefficients.mult_min ? '  (at the floor)' : '')),
         el('div', { class: 'sum' }, el('span', { text: 'implied value' }), el('b', { text: exact(t.implied) }))
       ),
       el('p', { class: 'match', text: same ? 'the page recomputed this row from radar.js: the same number board.json carries (' + exact(row.implied_value_usd) + ')' : 'the page recomputed ' + exact(t.implied) + ', but board.json carries ' + exact(row.implied_value_usd) + ': the data would be stale' })
@@ -521,7 +541,7 @@
     }
   }
 
-  // ---------------------------------------------------------------- render
+  // -- render
   function render() {
     app.textContent = '';
     var shell = el('div', { class: 'shell' + (FOCUSED ? ' focus' : '') });

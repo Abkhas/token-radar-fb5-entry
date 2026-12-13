@@ -1,16 +1,5 @@
-// The radar's one scorer and its farm-plan fork, shared by the board and the page.
-//
-// main.ts imports this file to write board.json, and dashboard/index.html loads it before app.js,
-// so the page runs the same arithmetic it shows: one formula, no second copy to drift from.
-// It is a UMD module: a browser global (FARM) or a Node module (module.exports), with no
-// dependency on either and no network.
-//
-//   score(protocol, coef, asOf)  the multiple and the implied value of one pre-token protocol,
-//                                with each term of the formula kept apart
-//   verdict(protocol, terms)     ENTER | WAIT | SKIP, from three checks the record shows
-//   exitRule(protocol, terms,age) a target, a stop and a clock, each from the row's own numbers
-//   farmFork(protocol, ctx)      ten farm steps: five before the token, five after it
-//   kindOf(protocol)             launch | derivative | exchange | trading
+// The radar's one scorer and farm fork, shared by main.ts and the page (UMD: FARM or module.exports).
+// terms() keeps each term apart; verdict() is the call; exitRule() the exit; farmFork() the ten steps.
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -25,8 +14,6 @@
   }
 
   // ---------------------------------------------------------------- the record
-
-  // DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol.
   var VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
   var EXCHANGE = /^(binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)/i;
   var WRAPPED = /wrapped|staked|staking/i;
@@ -36,8 +23,7 @@
     return p.mcap_usd !== null || p.gecko_id !== null || p.symbol !== null;
   }
 
-  // What a pre-token protocol is: a launch waiting to happen, a wrapped or staked mirror of a
-  // token that trades, or an exchange that already has its own token elsewhere.
+  // A launch waiting to happen, a wrapped or staked mirror, or an exchange with a token elsewhere.
   function kindOf(p) {
     if (hasToken(p)) return 'trading';
     if (p.category === 'CEX' || EXCHANGE.test(p.name)) return 'exchange';
@@ -54,14 +40,8 @@
   }
 
   // ---------------------------------------------------------------- the formula
-  //
-  //   size   = intercept + slope x (log10 tvl - median tvl)   the fitted size curve, log10 dollars
-  //   peer   = shrunk median residual of the protocol's category
-  //   growth = growth weight x clamp(change_7d / 100, -0.6, 1.2)
-  //   age    = age floor + age span x min(age, age days) / age days   a prior, not a fit
-  //   ghost  = the kind's factor: 1 for a launch, small for a mirror or an exchange
-  //   mult   = clamp(10^(size+peer+growth) x age, min, max) x ghost
-  //   implied = tvl x mult
+  // size + slope x (log10 tvl - median) + peer + growth, then x age x ghost: the implied mcap in
+  // dollars. The multiple is that over TVL, clamped: a ratio, so the board reads in x.
   function terms(p, coef, asOf) {
     var kind = kindOf(p);
     var age = ageDays(asOf, p.listed_at);
@@ -72,8 +52,9 @@
     var ageFor = age === null ? coef.unknown_age_days : age;
     var ageTerm = coef.age_floor + coef.age_span * (Math.min(ageFor, coef.age_days) / coef.age_days);
     var ghost = kind === 'launch' ? coef.ghost.launch : kind === 'derivative' ? coef.ghost.derivative : coef.ghost.exchange;
-    var base = clamp(Math.pow(10, size + peer + growth) * ageTerm, coef.mult_min, coef.mult_max);
-    var mult = base * ghost;
+    var predicted = Math.pow(10, size + peer + growth) * ageTerm * ghost;
+    var mult = clamp(predicted / Math.max(1, p.tvl_usd), coef.mult_min, coef.mult_max);
+    var implied = Math.max(1, Math.round(p.tvl_usd * mult));
     return {
       kind: kind,
       age: age,
@@ -82,9 +63,9 @@
       growth: growth,
       age_term: ageTerm,
       ghost: ghost,
-      base: base,
+      base: predicted,
       mult: mult,
-      implied: Math.max(1, Math.round(p.tvl_usd * mult)),
+      implied: implied,
     };
   }
 
@@ -136,14 +117,24 @@
     return 30;
   }
 
-  // ---------------------------------------------------------------- the call: enter, wait or skip
-  //
-  // Three checks, each read off the record, each pass, fail or unknown with its own number:
-  //   growth  the seven-day change is not negative
-  //   age     the protocol is at least 180 days old, so its TVL has a history
-  //   odds    the peer odds of its category are not negative
-  // A launch-kind record that passes all three is an ENTER, one that passes any is a WAIT, and one
-  // that passes none, or is a mirror or an exchange, is a SKIP: only a launch has a claim to farm.
+  // The farm's money, in numbers a person can check: what goes in, what the gas costs, and what
+  // the weekly action adds up to. Weeks is the hold in weeks, rounded up.
+  function farmEconomics(capital, gas, weeks) {
+    var gasCost = gas + 2 * weeks;
+    return {
+      capital: capital,
+      gas: gas,
+      weeks: weeks,
+      weekly_gas: 2,
+      gas_cost: gasCost,
+      total_cost: gasCost,
+      position: capital + gasCost,
+    };
+  }
+
+  // ---------------------------------------------------------------- the call
+  // Three checks: growth not negative, age at least 180 days, peer odds not negative. All three pass
+  // on a launch is ENTER, some is WAIT, none (or a mirror or exchange) is SKIP.
   var AGE_READY = 180;
 
   function checks(p, t) {
@@ -176,8 +167,7 @@
     return { call: call, checks: rows, why: why, trigger: trigger };
   }
 
-  // The exit: a target, a stop and a clock. The target is a multiple of the implied value, the stop
-  // is TVL under 65% of today's for two snapshots, and the clock is the hold the age already sets.
+  // The exit: a target multiple of the implied value, a stop at 65% of TVL for two snapshots, a clock.
   function exitRule(p, t, age) {
     var days = holdDaysFor(age);
     var mult = t.growth >= 0 ? 3 : 2.5;
@@ -216,8 +206,7 @@
     return 'Deposit ' + usd + ' of USDC into ' + name + ' on ' + chain + ' and keep the position open.';
   }
 
-  // The ten steps: five before the token exists, five after it launches. Each says what it
-  // costs and how long it takes, and each is derived from the protocol's own record.
+  // The ten steps: five before the token, five after. Each says its cost and time.
   function farmFork(p, ctx) {
     var chain = chainOf(p);
     var capital = capitalFor(p.tvl_usd);
@@ -295,6 +284,7 @@
     farmFork: farmFork,
     capitalFor: capitalFor,
     holdDaysFor: holdDaysFor,
+    farmEconomics: farmEconomics,
     chainOf: chainOf,
   };
 });
