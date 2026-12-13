@@ -199,7 +199,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     );
   }
 
-  // -- the leap band
   // -- filters and the board
   function categories() {
     var seen = {};
@@ -381,7 +380,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
       el('h3', null, 'Held-out ablation', el('span', { text: 'lower is better' })),
       el('p', { class: 'why', text: 'Median factor error on the held-out fold, one term at a time.' }),
       el('div', { class: 'ablation' }, bars),
-      el('p', { class: 'why', text: 'TVL alone misses by x' + fixed(worst.factor, 2) + '; the size curve brings it to x' + fixed(best.factor, 2) + '. The peer, growth and age terms land within noise, and the shuffled-peer placebo beats the real peer term: ' + DATA.fit.live_count + ' live protocols say the ghost factors, not the peer odds, carry the leap.' })
+      el('p', { class: 'why', text: 'TVL alone misses by x' + fixed(worst.factor, 2) + '; the size curve brings it to x' + fixed(best.factor, 2) + '. The peer, growth and age terms land within noise, and the shuffled-peer placebo beats the real peer term: ' + DATA.fit.live_count + ' live protocols say the ghost factors, not the peer odds, carry the multiple.' })
     );
   }
 
@@ -552,7 +551,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     if (state.selected) openDetail(state.selected);
   }
 
-  // A shared filter link opens focused: the cover and the leap band make way for the filtered board.
+  // A shared filter link opens focused: the cover makes way for the filtered board.
   var FOCUSED = /(^|[#&])(q|category|kind)=/.test(window.location.hash || '');
   readHash();
   render();
