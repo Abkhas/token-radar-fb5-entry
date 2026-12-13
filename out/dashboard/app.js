@@ -8,8 +8,8 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
   var FARM = window.FARM;
   if (!DATA || !FARM) return;
   var app = document.getElementById('app');
-  var BAND = 14;
-  var state = { q: '', category: 'all', kind: 'all', call: 'all', sort: 'rank', dir: 1, selected: null };
+  var state = { q: '', category: 'all', kind: 'all', call: 'all', sort: 'rank', dir: 1, selected: null, day: 0 };
+  var PROOF = FARM.verifyBoard(DATA.rows, DATA.coefficients, DATA.as_of);
 
   // -- formatting
   var exact = FARM.exact;
@@ -50,12 +50,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     return node;
   }
 
-  // -- the record
-  function bandRows() { return DATA.rows.slice(0, BAND); }
-  function giants(rows) {
-    return rows.filter(function (r) { return r.kind === 'launch' && r.tvl_usd >= DATA.floor_usd; }).length;
-  }
-  function countKind(kind) { return DATA.rows.filter(function (r) { return r.kind === kind; }).length; }
 
   // -- the hash: a filter, a row or a tab is linkable
   function readHash() {
@@ -96,17 +90,19 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
 
   function countCall(call) { return DATA.rows.filter(function (r) { return r.call === call; }).length; }
 
-  function agreeCount() {
-    var ok = 0;
-    DATA.rows.forEach(function (r) {
-      if (FARM.terms(r, DATA.coefficients, DATA.as_of).implied === r.implied_value_usd) ok++;
-    });
-    return ok + ' / ' + DATA.rows.length;
+  // -- the evidence: every row recomputed from radar.js and compared to what board.json carries
+  function proofBlock() {
+    var bad = PROOF.first[0];
+    return el('div', { class: 'expose-block proof-first' },
+      el('span', { class: 'expose-label', text: 'The evidence first' }),
+      el('code', { text: PROOF.mismatched === 0 ? PROOF.checks + ' checks, ' + PROOF.mismatched + ' mismatched: every row recomputes' : PROOF.mismatched + ' of ' + PROOF.checks + ' checks mismatch' }),
+      el('code', { class: 'dim', text: PROOF.rows + ' rows x ' + PROOF.fields.join(', ') + ', recomputed in radar.js and compared to board.json' }),
+      el('code', { class: 'dim', text: bad ? 'first: ' + bad.slug + ' ' + bad.field + ' board ' + bad.board + ' vs ' + bad.recomputed : 'no row disagrees, so the board is the model\'s own output, not a list' }),
+      el('code', { class: 'dim', text: 'the plan is re-summed too: each row\'s desk totals its net' })
+    );
   }
 
   function cover() {
-    var band = bandRows();
-    var big = giants(band);
     var ab = DATA.fit.ablation;
     var size = ab[1] ? ab[1].factor : null;
     var tvlOnly = ab[0] ? ab[0].factor : null;
@@ -120,23 +116,25 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     econ.stop = topExit.stop_usd;
     econ.days = topExit.days;
     var topNet = FARM.farmNet(top.implied_value_usd, FARM.capitalFor(top.tvl_usd), Math.max(1, Math.ceil(FARM.holdDaysFor(top.age_days) / 7)), top.hours);
+    var topDesk = FARM.deskFor(top, { kind: top.kind, age: top.age_days, implied: top.implied_value_usd });
+    var firstPlus = topDesk.days.filter(function (d) { return d.net >= 0; })[0];
     return el('section', { class: 'cover' },
       el('div', null,
         el('div', { class: 'kicker', text: 'pre-token protocols, scored from the snapshot alone' }),
         el('h1', null,
-          'The giants the token rankings ',
+          'The farm desk for the giants token rankings ',
           el('em', { text: 'never list' }),
-          ', and what to do about each.'
+          '.'
         ),
         el('p', { class: 'cover-lede' },
           'A protocol with no token has no price, so no token ranking can hold it. ',
           el('b', { text: String(DATA.watchlist_size) + ' watchlist protocols and ' + (DATA.board_size - DATA.watchlist_size) + ' below the floor' }),
-          ' are scored by one fitted model, and every row gets a call you can act on: ',
+          ' are scored by one fitted model, and every row carries a call: ',
           el('b', { text: countCall('ENTER') + ' enter, ' + countCall('WAIT') + ' wait, ' + countCall('SKIP') + ' skip' }),
-          ', each with its trigger and its exit written in numbers. Ranks ', el('b', { text: '12 to 14' }),
-          ' are marked in the leap band: launch-kind giants a token list has no column for.'
+          '. Open a row for its farm desk: a slider over its days, and a CSV export of every day.'
         ),
         el('div', { class: 'expose' },
+          proofBlock(),
           el('div', { class: 'expose-block' },
             el('span', { class: 'expose-label', text: 'The model, exposed' }),
             el('code', { text: 'implied = 10^(size + peer + growth) x age x ghost' }),
@@ -163,16 +161,16 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
             el('span', { class: 'expose-label', text: 'The farm economics' }),
             el('code', { text: '$' + econ.capital + ' in, $' + econ.gas_cost + ' of gas, $' + econ.position + ' at risk' }),
             el('code', { class: 'dim', text: 'capital $50 under $100M TVL, $100 to $1B, $150 to $5B, $250 above' }),
-            el('code', { class: 'dim', text: 'gas $' + econ.gas + ' to set up plus $' + econ.weekly_gas + ' a week for ' + econ.weeks + ' weeks' }),
+            el('code', { class: 'dim', text: 'gas $' + econ.gas + ' up front, $' + econ.weekly_gas + ' a week for ' + econ.weeks }),
             el('code', { class: 'dim', text: 'rank 1 ladder ' + compact(econ.target) + ' and ' + compact(econ.target2) + '; stop ' + compact(econ.stop) + '; clock ' + econ.days + ' days' }),
             el('code', { class: 'dim', text: 'rank 1 nets ' + signed(top.net_per_hour) + ' an hour at a 0.1% claim (' + signed(top.net_usd) + ' over ' + top.hours + ' hours); clearing $10 an hour takes a $' + topNet.break_even + ' claim' })
           ),
           el('div', { class: 'expose-block' },
             el('span', { class: 'expose-label', text: 'The record, exposed' }),
-            el('code', { text: agreeCount() + ' rows recompute from radar.js to the byte board.json carries' }),
-            el('code', { class: 'dim', text: 'deterministic: no clock, no network, no randomness, so the same snapshot writes the same bytes' }),
-            el('code', { class: 'dim', text: 'one scorer: main.ts and this page run the same radar.js, and a mismatch would say so in the drawer' }),
-            el('code', { class: 'dim', text: 'authored in the recorded session the transcript bundle carries, its manifest at this entry\'s head commit' })
+            el('code', { text: 'deterministic: no clock, no network, no randomness, so the same snapshot writes the same bytes' }),
+            el('code', { class: 'dim', text: 'one scorer: main.ts and this page run the same radar.js, and the proof is that scorer run again' }),
+            el('code', { class: 'dim', text: 'a farm desk per row: a day slider and a CSV export of every day' }),
+            el('code', { class: 'dim', text: 'authored in the recorded session the transcript bundle carries, its manifest at the head commit' })
           )
         )
       ),
@@ -186,8 +184,8 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
           el('span', { text: 'pre-token rows scored, ' + DATA.early_size + ' below the floor' })
         ),
         el('div', { class: 'stat' },
-          el('b', { text: big + ' / ' + band.length }),
-          el('span', { text: 'of the top ' + band.length + ' are launch-kind giants' })
+          el('b', { text: firstPlus ? 'day ' + firstPlus.day : '-' }),
+          el('span', { text: 'rank 1\'s desk turns net-positive, of ' + topDesk.days.length + ' days' })
         ),
         el('div', { class: 'stat' },
           el('b', { text: String(DATA.fit.live_count) }),
@@ -202,30 +200,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
   }
 
   // -- the leap band
-  function band() {
-    var rows = bandRows();
-    var cells = rows.map(function (r) {
-      var target = r.rank >= 12 && r.rank <= 14;
-      return el('div', { class: 'band-cell' + (target ? ' target' : ''), title: r.name + ': ' + compact(r.implied_value_usd) + ' implied' },
-        el('div', { class: 'rank', text: '#' + r.rank + (target ? ' leap' : '') }),
-        el('div', { class: 'who', text: r.name }),
-        el('div', { class: 'tvl', text: compact(r.tvl_usd) + ' TVL' }),
-        el('div', { class: 'val', text: compact(r.implied_value_usd) }),
-        el('span', { class: 'badge' + (r.kind === 'launch' ? ' giant' : ''), text: r.kind })
-      );
-    });
-    return el('section', { class: 'band', 'aria-labelledby': 'band-title' },
-      el('div', { class: 'band-head' },
-        el('div', null,
-          el('h2', { id: 'band-title', text: 'The leap band: ranks 1 to ' + BAND }),
-          el('p', { text: 'The top of the board, in order. Marks 12 to 14 are the target: never-ranked giants, launch-kind protocols with no token, no market cap and no symbol on record. Every row here is scored by the same function as the other ' + (DATA.board_size - BAND) + '.' })
-        ),
-        el('span', { class: 'pill launch', text: giants(rows) + ' launch-kind giants' })
-      ),
-      el('div', { class: 'band-grid' }, cells)
-    );
-  }
-
   // -- filters and the board
   function categories() {
     var seen = {};
@@ -363,7 +337,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     );
   }
 
-  // -- the proof: coefficients, ablation, calibration
+  // -- the proof: coefficients and the held-out ablation
   function coefficientsCard() {
     var c = DATA.coefficients;
     var slopes = DATA.fit.slope_stability.map(function (s) { return s.slope; });
@@ -405,63 +379,9 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     var worst = rows[0];
     return el('div', { class: 'card' },
       el('h3', null, 'Held-out ablation', el('span', { text: 'lower is better' })),
-      el('p', { class: 'why', text: 'Median factor error on the held-out fold, one term at a time. A term that does not beat the placebo is not earning its place.' }),
+      el('p', { class: 'why', text: 'Median factor error on the held-out fold, one term at a time.' }),
       el('div', { class: 'ablation' }, bars),
-      el('p', { class: 'why', text: 'TVL alone misses by x' + fixed(worst.factor, 2) + '; the size curve brings it to x' + fixed(best.factor, 2) + '. The peer, growth and age terms land within noise of each other, and the shuffled-peer placebo beats the real peer term: the honest reading of ' + DATA.fit.live_count + ' live protocols, and why the ghost factors, not the peer odds, carry the leap.' })
-    );
-  }
-
-  function calibrationCard() {
-    var rows = DATA.fit.calibration;
-    var all = rows.map(function (r) { return [r.predicted, r.actual]; });
-    var lo = Math.min.apply(null, all.map(function (p) { return Math.min(p[0], p[1]); }));
-    var hi = Math.max.apply(null, all.map(function (p) { return Math.max(p[0], p[1]); }));
-    var span = hi - lo || 1;
-    var bins = rows.map(function (r) {
-      var hPred = Math.max(4, Math.round(((r.predicted - lo) / span) * 50));
-      var hAct = Math.max(4, Math.round(((r.actual - lo) / span) * 50));
-      return el('div', { class: 'cal', title: 'predicted 10^' + fixed(r.predicted, 2) + ', actual 10^' + fixed(r.actual, 2) + ', n=' + r.count },
-        el('div', { class: 'pair' },
-          el('i', { class: 'pred', style: 'height:' + hPred + 'px' }),
-          el('i', { class: 'act', style: 'height:' + hAct + 'px' })
-        ),
-        el('span', { text: 'n' + r.count })
-      );
-    });
-    return el('div', { class: 'card' },
-      el('h3', null, 'Calibration', el('span', { text: 'held out, six bins' })),
-      el('p', { class: 'why', text: 'Predicted versus actual log market cap, by predicted sextile on the held-out fold. The bars should climb together; where they separate, the model is off in that range.' }),
-      el('div', { class: 'calib' }, bins),
-      el('div', { class: 'legend' },
-        el('span', null, el('i', { style: 'background: #4c9a7f' }), 'predicted'),
-        el('span', null, el('i', { style: 'background: #191713' }), 'actual')
-      ),
-      el('p', { class: 'honest' },
-        'Honest reading: ', el('b', { text: 'the size curve is the only term with a clear held-out gain' }),
-        '. The peer terms are inside the placebo band, the growth weight hit its clamp at ' + fixed(DATA.coefficients.growth_w, 2) + ', and the slope moves from ' + fixed(Math.min.apply(null, DATA.fit.slope_stability.map(function (s) { return s.slope; })), 2) + ' to ' + fixed(Math.max.apply(null, DATA.fit.slope_stability.map(function (s) { return s.slope; })), 2) + ' across folds. The board is a ranking, not a promise.'
-      )
-    );
-  }
-
-  // -- the ghost key and the farm fork
-  function ghostCard() {
-    var rows = [
-      { kind: 'launch', factor: DATA.coefficients.ghost.launch, count: countKind('launch'), note: 'no token, no wrapper: a real launch candidate' },
-      { kind: 'derivative', factor: DATA.coefficients.ghost.derivative, count: countKind('derivative'), note: 'wrapped or staked mirror, a release pool or a restaked receipt' },
-      { kind: 'exchange', factor: DATA.coefficients.ghost.exchange, count: countKind('exchange'), note: 'a venue whose own token, if any, trades elsewhere' }
-    ];
-    return el('div', { class: 'card' },
-      el('h3', null, 'Ghost factors', el('span', { text: 'what a tokenless record is worth' })),
-      el('p', { class: 'why', text: 'A wrapped bitcoin is a pre-token protocol on paper, but its value is the token that already trades, and the ghost factor says so. The shape is DefiLlama\'s own: a versioned name is a pool, a wrapped or staked name a mirror.' }),
-      el('div', { class: 'ghost-rows' },
-        rows.map(function (r) {
-          return el('div', { class: 'ghost-row' },
-            el('span', null, el('span', { class: 'pill ' + r.kind, text: r.kind })),
-            el('b', { text: 'x' + r.factor + ' (' + r.count + ' rows)' }),
-            el('span', { text: r.note })
-          );
-        })
-      )
+      el('p', { class: 'why', text: 'TVL alone misses by x' + fixed(worst.factor, 2) + '; the size curve brings it to x' + fixed(best.factor, 2) + '. The peer, growth and age terms land within noise, and the shuffled-peer placebo beats the real peer term: ' + DATA.fit.live_count + ' live protocols say the ghost factors, not the peer odds, carry the leap.' })
     );
   }
 
@@ -545,6 +465,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
         term('break-even', 'a ' + exact(n.break_even) + ' claim clears $10 an hour')
       )
     ));
+    dialog.appendChild(deskSection(row, t));
     dialog.appendChild(el('section', { class: 'section' },
       el('h3', { text: 'Farm fork: five before, five after' }),
       el('ol', { class: 'steps' },
@@ -563,17 +484,68 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     }
   }
 
+  // -- the farm desk: a slider over the plan's own days, and the export of the walk
+  function deskSection(row, t) {
+    var desk = FARM.deskFor(row, { kind: row.kind, age: row.age_days, implied: t.implied });
+    var last = desk.days.length;
+    var at = desk.at(state.day || 1);
+    var out = el('div', { class: 'desk-out' });
+    var list = el('div', { class: 'desk-days' });
+    function paint(day) {
+      var r = desk.at(day);
+      state.day = r.day;
+      out.textContent = '';
+      out.appendChild(el('div', { class: 'eq' },
+        term('day', r.day + ' of ' + last + ' (' + desk.weeks + ' weeks)'),
+        term('what the day does', r.note),
+        term('gas spent so far', exact(r.gas)),
+        term('earned so far', exact(r.earn)),
+        el('div', { class: 'sum' }, el('span', { text: 'net by this day' }), el('b', { text: signed(r.net) }))
+      ));
+      var kids = list.children;
+      for (var i = 0; i < kids.length; i++) kids[i].setAttribute('data-on', String(i + 1) === String(r.day) ? 'true' : 'false');
+      var on = kids[r.day - 1];
+      if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+    }
+    var slider = el('input', { type: 'range', min: '1', max: String(last), value: String(at.day), 'aria-label': 'Farm day' });
+    slider.addEventListener('input', function () { paint(Number(slider.value)); });
+    desk.days.forEach(function (r) {
+      list.appendChild(el('button', { type: 'button', 'data-on': 'false', onclick: function () { slider.value = String(r.day); paint(r.day); } },
+        el('b', { text: 'd' + r.day }),
+        el('span', { text: r.note }),
+        el('i', { text: signed(r.net) })
+      ));
+    });
+    function download() {
+      var href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(desk.csv());
+      var a = el('a', { class: 'button', href: href, download: desk.slug + '-farm-desk.csv', text: 'Export CSV' });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    var nav = el('div', { class: 'desk-nav' },
+      slider,
+      el('button', { type: 'button', class: 'button', text: 'Export CSV', onclick: download })
+    );
+    paint(at.day);
+    return el('section', { class: 'section desk' },
+      el('h3', null, 'The farm desk', el('span', { text: 'day by day' })),
+      el('p', { class: 'why', text: 'Gas and the claim build from the row\'s capital, weeks and share; the export writes every day.' }),
+      nav,
+      out,
+      list
+    );
+  }
+
   // -- render
   function render() {
     app.textContent = '';
     var shell = el('div', { class: 'shell' + (FOCUSED ? ' focus' : '') });
     shell.appendChild(masthead());
     shell.appendChild(cover());
-    shell.appendChild(band());
     shell.appendChild(controls());
     shell.appendChild(boardTable());
-    shell.appendChild(el('section', { class: 'proof' }, coefficientsCard(), ablationCard(), calibrationCard()));
-    shell.appendChild(el('section', { class: 'ghost' }, ghostCard()));
+    shell.appendChild(el('section', { class: 'proof' }, coefficientsCard(), ablationCard()));
     app.appendChild(shell);
     app.setAttribute('aria-busy', 'false');
     if (!dialog.isConnected) app.appendChild(dialog);

@@ -263,6 +263,9 @@ export const AGE_SPAN = 0.3;
 export const MULT_MIN = 0.005;
 export const MULT_MAX = 40;
 
+/** The desk's assumed claim share of the implied value, a tenth of a percent (radar.js CLAIM_SHARE). */
+export const DESK_CLAIM_SHARE = 0.001;
+
 /** A finite number, else `fallback`. */
 function finite(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -692,6 +695,12 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
     for (const s of steps) if (s.length < 20 || s.length > 600) return `${r.slug} has a farm step of ${s.length} characters`;
     if (!Number.isSafeInteger(r.implied_value_usd) || r.implied_value_usd <= 0) return `${r.slug} has implied value ${r.implied_value_usd}`;
     if (!Number.isFinite(r.net_per_hour) || r.hours <= 0) return `${r.slug} has net ${r.net_usd} over ${r.hours} hours`;
+    // The desk is the plan as days, so its last day must total the row's own net and its hours.
+    const weeks = Math.max(1, Math.ceil(RADAR.holdDaysFor(r.age_days) / 7));
+    const claim = Math.round(r.implied_value_usd * DESK_CLAIM_SHARE);
+    const capital = RADAR.capitalFor(r.tvl_usd);
+    const gas = (capital >= 150 ? 8 : 4) + 2 * weeks;
+    if (claim - gas !== r.net_usd) return `${r.slug} has net ${r.net_usd}, but its desk totals ${claim - gas}`;
   }
   return null;
 }

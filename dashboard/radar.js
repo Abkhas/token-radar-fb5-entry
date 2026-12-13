@@ -12,7 +12,7 @@
     return Math.min(hi, Math.max(lo, n));
   }
 
-  // ---------------------------------------------------------------- the record
+  // ---- the record
   var VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
   var EXCHANGE = /^(binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)/i;
   var WRAPPED = /wrapped|staked|staking/i;
@@ -37,7 +37,7 @@
     return Math.max(0, Math.floor((a - b) / DAY_MS));
   }
 
-  // ---------------------------------------------------------------- the formula
+  // ---- the formula
   function terms(p, coef, asOf) {
     var kind = kindOf(p);
     var age = ageDays(asOf, p.listed_at);
@@ -65,7 +65,7 @@
     };
   }
 
-  // ---------------------------------------------------------------- money
+  // ---- money
 
   function exact(n) {
     var s = String(Math.round(n));
@@ -97,7 +97,7 @@
     return (n >= 0 ? '+' : '') + n.toFixed(1) + '%';
   }
 
-  // ---------------------------------------------------------------- the farm fork
+  // ---- the farm fork
 
   function capitalFor(tvl) {
     if (tvl >= 5e9) return 250;
@@ -126,7 +126,7 @@
     };
   }
 
-  // One assumed claim share of the implied value, never a hardcoded name: a tenth of a percent.
+  // A tenth of a percent of the implied value: assumed, not a hardcoded name.
   var CLAIM_SHARE = 0.001;
   var WAGE = 10;
 
@@ -169,7 +169,80 @@
     };
   }
 
-  // ---------------------------------------------------------------- the call
+  // ---- the farm desk
+  // The plan as days: what each day does, costs and earns, from the numbers the steps carry.
+  var DAY_PLAN = [
+    [1, 'wallet', 'Open the farm wallet and fund it'],
+    [1, 'position', 'Take the position'],
+    [7, 'work', 'One qualifying action a week'],
+    [14, 'check', 'Check the rewards page and the claim link'],
+    [0, 'claim', 'Claim, only on the official page'],
+    [0, 'hold', 'Hold the claim in the position'],
+    [0, 'ladder', 'Sell a third at the first rung'],
+    [0, 'exit', 'Review the stop and the clock'],
+  ];
+
+  function deskFor(p, ctx) {
+    var capital = capitalFor(p.tvl_usd);
+    var weeks = Math.max(1, Math.ceil(holdDaysFor(ctx.age) / 7));
+    var gas = capital >= 150 ? 8 : 4;
+    var implied = ctx.implied || 0;
+    var claim = Math.round(implied * CLAIM_SHARE);
+    var end = weeks * 7;
+    var gasAt = function (day) { return gas + 2 * Math.min(weeks, Math.ceil(day / 7)); };
+    var earnAt = function (day) { return Math.round(claim * Math.min(1, day / end)); };
+    var noteAt = function (d) {
+      for (var i = 0; i < DAY_PLAN.length; i++) {
+        var row = DAY_PLAN[i];
+        var slot = row[1];
+        var due = slot === 'work' ? d % 7 === 0 : slot === 'check' ? d % 14 === 0 : slot === 'claim' ? d === end - 1 : slot === 'hold' || slot === 'ladder' || slot === 'exit' ? d === end : d === row[0];
+        if (due) return row[2];
+      }
+      return 'Hold the position; no action due.';
+    };
+    var days = [];
+    for (var d = 1; d <= end; d++) days.push({ day: d, note: noteAt(d), gas: gasAt(d), earn: earnAt(d), net: earnAt(d) - gasAt(d) });
+    return {
+      slug: p.slug,
+      capital: capital,
+      weeks: weeks,
+      claim: claim,
+      gas: gas,
+      days: days,
+      at: function (day) {
+        return days[clamp(Math.round(day), 1, days.length) - 1];
+      },
+      csv: function () {
+        var lines = ['slug,day,note,gas_usd,earned_usd,net_usd'];
+        days.forEach(function (r) {
+          lines.push([p.slug, r.day, '"' + r.note.replace(/"/g, '""') + '"', r.gas, r.earn, r.net].join(','));
+        });
+        return lines.join('\n') + '\n';
+      },
+    };
+  }
+
+  // ---- the record
+  // Recompute every row and compare it to the row's own numbers: the page proves the board.
+  function verifyBoard(rows, coef, asOf) {
+    var bad = [];
+    var count = 0;
+    var fields = ['implied_value_usd', 'kind', 'multiple', 'net_usd', 'hours', 'net_per_hour', 'desk_net'];
+    rows.forEach(function (r) {
+      var t = terms(r, coef, asOf);
+      var weeks = Math.max(1, Math.ceil(holdDaysFor(r.age_days) / 7));
+      var n = farmNet(t.implied, capitalFor(r.tvl_usd), weeks, r.hours);
+      var days = deskFor(r, { kind: r.kind, age: r.age_days, implied: t.implied }).days;
+      var mine = { implied_value_usd: t.implied, kind: t.kind === 'trading' ? 'exchange' : t.kind, multiple: Math.round(t.mult * 1e6) / 1e6, net_usd: n.net, hours: n.hours, net_per_hour: n.per_hour, desk_net: days[days.length - 1].net };
+      fields.forEach(function (f) {
+        var board = f === 'desk_net' ? r.net_usd : r[f];
+        if (board !== mine[f]) { count++; if (bad.length < 5) bad.push({ slug: r.slug, field: f, board: board, recomputed: mine[f] }); }
+      });
+    });
+    return { rows: rows.length, fields: fields, checks: rows.length * fields.length, mismatched: count, first: bad };
+  }
+
+  // ---- the call
   var AGE_READY = 180;
 
   function checks(p, t) {
@@ -239,7 +312,7 @@
     return 'Deposit ' + usd + ' of USDC into ' + name + ' on ' + chain + ' and keep the position open.';
   }
 
-  // Five steps before the token, five after, then the money. Each says its cost and time.
+  // Five steps before the token, five after, then the money.
   function farmFork(p, ctx) {
     var chain = chainOf(p);
     var capital = capitalFor(p.tvl_usd);
@@ -327,6 +400,8 @@
     farmEconomics: farmEconomics,
     farmNet: farmNet,
     planHours: planHours,
+    deskFor: deskFor,
+    verifyBoard: verifyBoard,
     chainOf: chainOf,
   };
 });
