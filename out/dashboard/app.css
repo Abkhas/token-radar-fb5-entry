@@ -74,6 +74,11 @@ a { color: var(--signal); }
 .stat span { display: block; margin-top: var(--s2); color: var(--muted); font-size: 12px; }
 .stat.wide { grid-column: 1 / -1; }
 .stat.wide b { font-size: 22px; }
+.expose { margin-top: var(--s4); display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.expose-block { display: grid; gap: 2px; padding: var(--s3); border: 1px solid var(--line); border-left: 3px solid var(--signal); border-radius: var(--r-control); background: var(--card); }
+.expose-label { margin-bottom: var(--s1); color: var(--signal); font-family: var(--font-num); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+.expose-block code { font-family: var(--font-num); font-size: 11.5px; color: var(--ink); overflow-wrap: anywhere; }
+.expose-block code.dim { color: var(--muted); }
 
 /* ---- the headline band ---- */
 .band { margin-top: var(--s5); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
@@ -129,6 +134,17 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--signal) 9%
 .pill.launch { background: color-mix(in srgb, var(--signal) 13%, var(--card)); color: var(--signal); }
 .pill.derivative { background: color-mix(in srgb, #7a5a1f 13%, var(--card)); color: #7a5a1f; }
 .pill.exchange { background: color-mix(in srgb, var(--alarm) 11%, var(--card)); color: var(--alarm); }
+.call { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-family: var(--font-num); font-weight: 600; white-space: nowrap; }
+.call.enter { background: color-mix(in srgb, var(--signal) 16%, var(--card)); color: var(--signal); }
+.call.wait { background: color-mix(in srgb, #7a5a1f 16%, var(--card)); color: #7a5a1f; }
+.call.skip { background: var(--wash); color: var(--muted); }
+.checks { margin-top: var(--s3); display: grid; gap: var(--s1); font-family: var(--font-num); font-size: 12px; }
+.check { display: flex; gap: var(--s3); justify-content: space-between; padding: var(--s1) var(--s2); border-radius: 6px; border-left: 3px solid var(--line); background: var(--wash); }
+.check b { text-transform: uppercase; font-size: 10px; letter-spacing: 0.08em; }
+.check.pass { border-left-color: var(--signal); }
+.check.fail { border-left-color: var(--alarm); }
+.check.unknown { border-left-color: var(--muted); }
+.trigger { margin-top: var(--s2); font-weight: 600; font-size: 12.5px; }
 
 /* ---- the proof ---- */
 .proof { margin-top: var(--s5); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s3); }
@@ -199,6 +215,7 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--signal) 9%
 
 @media (max-width: 1100px) {
   .band-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .expose { grid-template-columns: 1fr; }
   .proof { grid-template-columns: 1fr; }
   .ghost { grid-template-columns: 1fr; }
 }

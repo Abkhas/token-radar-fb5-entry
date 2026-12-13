@@ -7,6 +7,8 @@
 //
 //   score(protocol, coef, asOf)  the multiple and the implied value of one pre-token protocol,
 //                                with each term of the formula kept apart
+//   verdict(protocol, terms)     ENTER | WAIT | SKIP, from three checks the record shows
+//   exitRule(protocol, terms,age) a target, a stop and a clock, each from the row's own numbers
 //   farmFork(protocol, ctx)      ten farm steps: five before the token, five after it
 //   kindOf(protocol)             launch | derivative | exchange | trading
 (function (root, factory) {
@@ -134,6 +136,62 @@
     return 30;
   }
 
+  // ---------------------------------------------------------------- the call: enter, wait or skip
+  //
+  // Three checks, each read off the record, each pass, fail or unknown with its own number:
+  //   growth  the seven-day change is not negative
+  //   age     the protocol is at least 180 days old, so its TVL has a history
+  //   odds    the peer odds of its category are not negative
+  // A launch-kind record that passes all three is an ENTER, one that passes any is a WAIT, and one
+  // that passes none, or is a mirror or an exchange, is a SKIP: only a launch has a claim to farm.
+  var AGE_READY = 180;
+
+  function checks(p, t) {
+    return [
+      { key: 'growth', pass: p.change_7d === null ? null : p.change_7d >= 0,
+        text: p.change_7d === null ? 'no seven-day change on record' : pct(p.change_7d) + ' over seven days',
+        fix: 'the seven-day change turns positive' },
+      { key: 'age', pass: t.age === null ? null : t.age >= AGE_READY,
+        text: t.age === null ? 'no listing date on record' : Math.round(t.age) + ' days without a token',
+        fix: 'the protocol turns ' + AGE_READY + ' days old' },
+      { key: 'odds', pass: t.peer >= 0,
+        text: (t.peer >= 0 ? '+' : '') + t.peer.toFixed(3) + ' log odds for ' + (p.category || 'its category'),
+        fix: 'its category odds turn positive' },
+    ];
+  }
+
+  function verdict(p, t) {
+    var rows = checks(p, t);
+    var yes = rows.filter(function (c) { return c.pass === true; }).length;
+    var misses = rows.filter(function (c) { return c.pass !== true; });
+    var call = t.kind !== 'launch' ? 'SKIP' : yes === 3 ? 'ENTER' : yes >= 1 ? 'WAIT' : 'SKIP';
+    var why;
+    if (t.kind !== 'launch') why = 'a ' + t.kind + ' record: its value is the token that already trades, and the ghost factor x' + t.ghost + ' says so';
+    else if (call === 'ENTER') why = 'all three checks pass: ' + rows.map(function (c) { return c.text; }).join(', ');
+    else why = misses.map(function (c) { return c.text; }).join(', ') + (yes === 0 ? ': no check passes' : ': ' + yes + ' of 3 pass');
+    var trigger = call === 'WAIT'
+      ? 'Enter on the first snapshot where ' + misses.map(function (c) { return c.fix; }).join(', or ') + '.'
+      : call === 'ENTER' ? 'Enter now: every check is met in this snapshot.'
+      : 'Do not enter: farm the underlying or the venue instead, if either has a programme.';
+    return { call: call, checks: rows, why: why, trigger: trigger };
+  }
+
+  // The exit: a target, a stop and a clock. The target is a multiple of the implied value, the stop
+  // is TVL under 65% of today's for two snapshots, and the clock is the hold the age already sets.
+  function exitRule(p, t, age) {
+    var days = holdDaysFor(age);
+    var mult = t.growth >= 0 ? 3 : 2.5;
+    var target = Math.round(t.implied * mult);
+    var stop = Math.round(p.tvl_usd * 0.65);
+    return {
+      target_mult: mult,
+      target_usd: target,
+      stop_usd: stop,
+      days: days,
+      text: 'Sell a third at ' + mult + 'x the implied value (' + compact(target) + '), a third at ' + mult * 2 + 'x, and keep the rest; exit the rest if TVL falls under ' + compact(stop) + ' for two snapshots, or after ' + days + ' days with no claim, whichever comes first.',
+    };
+  }
+
   function chainOf(p) {
     return p.chains && p.chains.length > 0 ? p.chains[0] : 'its main chain';
   }
@@ -168,6 +226,7 @@
     var name = p.name;
     var kind = ctx.kind;
     var action = actionFor(p, capital, chain);
+    var exit = ctx.exit;
 
     if (kind === 'exchange') {
       return [
@@ -199,6 +258,13 @@
       ];
     }
 
+    var ladder = exit
+      ? 'If the token trades, sell a third at ' + exit.target_mult + 'x the implied value (' + compact(exit.target_usd) + '), a third at ' + exit.target_mult * 2 + 'x, and keep the rest: write the ladder down before the price moves. Cost: trading fees only. Time: 5 minutes a sale.'
+      : 'If the token trades, sell no more than a third at first: write your target multiple down before the price moves. Cost: trading fees only. Time: 5 minutes.';
+    var out = exit
+      ? 'Exit the rest if TVL falls under ' + compact(exit.stop_usd) + ' for two snapshots, or after ' + exit.days + ' days with no claim, and log the wallet, the dates and every transaction in a farm log so the position can be repeated or unwound. Cost: withdrawal fee. Time: 20 minutes.'
+      : 'Log the wallet, the dates, every transaction and your exit targets in a farm log, and review it weekly so you can repeat or unwind the position. Cost: nothing but the log. Time: 5 minutes a week.';
+
     return [
       'Open a fresh wallet for this farm only, back up its seed offline, and never reuse a wallet that holds long-term funds. Cost: about $0, plus a few dollars of gas for the first transaction. Time: 5 minutes.',
       'Fund it with $' + capital + ' on ' + chain + ' and keep a $' + gas + ' gas buffer, because ' + name + ' charges fees in the chain\'s own token. Cost: $' + capital + ' of capital plus about $' + gas + ' of gas. Time: 15 minutes.',
@@ -207,9 +273,9 @@
       'Before you withdraw, open ' + name + '\'s own points or rewards page, claim only from the link it publishes, and never pay to claim. Cost: nothing to check. Time: 10 minutes.',
       'At launch, claim only on ' + name + '\'s official claim page, and check the token address against its docs and the ' + chain + ' explorer before you sign. Cost: network fee only. Time: 10 minutes.',
       'Keep the farm position open for ' + hold + ' days after the claim so any multiplier or vesting window still counts it. Cost: $' + capital + ' stays deposited. Time: ' + hold + ' days.',
-      'If the token trades, sell no more than a third at first: write your target multiple down before the price moves. Cost: trading fees only. Time: 5 minutes.',
+      ladder,
       'If ' + name + ' runs a gauge, a lock or a staking contract, stake the claimed token there and keep the receipt; otherwise hold it in this wallet. Cost: gas to stake. Time: 15 minutes.',
-      'Log the wallet, the dates, every transaction and your exit targets in a farm log, and review it weekly so you can repeat or unwind the position. Cost: nothing but the log. Time: 5 minutes a week.',
+      out,
     ];
   }
 
@@ -220,6 +286,9 @@
     kindOf: kindOf,
     ageDays: ageDays,
     terms: terms,
+    checks: checks,
+    verdict: verdict,
+    exitRule: exitRule,
     exact: exact,
     compact: compact,
     pct: pct,

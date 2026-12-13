@@ -23,12 +23,14 @@
 
 import RADAR from '../dashboard/radar.js';
 
-const { kindOf, terms, farmFork, ageDays: sharedAgeDays, clamp } = RADAR as {
+const { kindOf, terms, farmFork, ageDays: sharedAgeDays, clamp, verdict, exitRule } = RADAR as {
   kindOf: (p: unknown) => 'launch' | 'derivative' | 'exchange' | 'trading';
   terms: (p: unknown, coef: unknown, asOf: string) => { kind: string; age: number | null; size: number; peer: number; growth: number; age_term: number; ghost: number; base: number; mult: number; implied: number };
-  farmFork: (p: unknown, ctx: { kind: string; age: number | null }) => string[];
+  farmFork: (p: unknown, ctx: { kind: string; age: number | null; exit?: ExitRule | null }) => string[];
   ageDays: (asOf: string, listedAt: string | null) => number | null;
   clamp: (n: number, lo: number, hi: number) => number;
+  verdict: (p: unknown, t: unknown) => { call: 'ENTER' | 'WAIT' | 'SKIP'; checks: { key: string; pass: boolean | null; text: string; fix: string }[]; why: string; trigger: string };
+  exitRule: (p: unknown, t: unknown, age: number | null) => ExitRule;
 };
 
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
@@ -106,6 +108,31 @@ export interface FarmStep {
   time: string;
 }
 
+/** The exit a row's own numbers set: a target ladder, a stop and a clock. */
+export interface ExitRule {
+  target_mult: number;
+  target_usd: number;
+  stop_usd: number;
+  days: number;
+  text: string;
+}
+
+/** One check behind a row's call: pass, fail or unknown, with the number it read. */
+export interface CallCheck {
+  key: string;
+  pass: boolean | null;
+  text: string;
+  fix: string;
+}
+
+/** A row's call: ENTER, WAIT or SKIP, the checks behind it, and what would change it. */
+export interface Call {
+  call: 'ENTER' | 'WAIT' | 'SKIP';
+  checks: CallCheck[];
+  why: string;
+  trigger: string;
+}
+
 /** One row of board.json: the ranked board's row. */
 export interface BoardRow {
   rank: number;
@@ -131,6 +158,12 @@ export interface BoardRow {
     ghost_factor: number;
     multiple: number;
   };
+  call: 'ENTER' | 'WAIT' | 'SKIP';
+  call_why: string;
+  call_trigger: string;
+  exit_target_usd: number;
+  exit_stop_usd: number;
+  exit_days: number;
   farm_steps: string[];
 }
 
@@ -151,6 +184,10 @@ export interface RadarRow {
   implied_value_usd: number;
   kind: string;
   multiple: number;
+  call: string;
+  exit_target_usd: number;
+  exit_stop_usd: number;
+  exit_days: number;
 }
 
 /** A live-token protocol: it already trades, so the page shows the market's own value, not a model's. */
@@ -197,7 +234,7 @@ export const EARLY_ROWS = 160;
 export const LIVE_ROWS = 24;
 
 /** The model's version label: the dashboard names it and the rules quote it. */
-export const MODEL_VERSION = 'radar-leap-2';
+export const MODEL_VERSION = 'radar-v9-leap';
 
 /** How many folds the held-out fit uses. */
 export const FOLDS = 5;
@@ -441,8 +478,8 @@ export function stepText(step: FarmStep): string {
 }
 
 /** The farm steps of one protocol, split into their action, cost and time. */
-export function farmSteps(p: SnapshotProtocol, age: number | null, kind: string): FarmStep[] {
-  const steps = farmFork(p, { kind, age });
+export function farmSteps(p: SnapshotProtocol, age: number | null, kind: string, exit: ExitRule | null = null): FarmStep[] {
+  const steps = farmFork(p, { kind, age, exit });
   return steps.map((line) => {
     const m = /^(.*?) Cost: (.*?)\. Time: (.*?)\.$/s.exec(line);
     if (m === null) return { text: line, cost: 'as the step says', time: 'as the step says' };
@@ -471,7 +508,7 @@ export function buildBoard(snapshot: Snapshot, coefficients: Coefficients): Boar
   const scored = [...chosen.values()].map((p) => {
     const t = terms(p, coefficients, snapshot.as_of);
     const age = ageDays(snapshot.as_of, p.listed_at);
-    return { p, t, age };
+    return { p, t, age, call: verdict(p, t), exit: exitRule(p, t, age) };
   });
   scored.sort((a, b) => b.t.implied - a.t.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((s, i) => ({
@@ -498,7 +535,13 @@ export function buildBoard(snapshot: Snapshot, coefficients: Coefficients): Boar
       ghost_factor: s.t.ghost,
       multiple: round6(s.t.mult),
     },
-    farm_steps: farmSteps(s.p, s.age, s.t.kind).map(stepText),
+    farm_steps: farmSteps(s.p, s.age, s.t.kind, s.exit).map(stepText),
+    call: s.call.call,
+    call_why: s.call.why,
+    call_trigger: s.call.trigger,
+    exit_target_usd: s.exit.target_usd,
+    exit_stop_usd: s.exit.stop_usd,
+    exit_days: s.exit.days,
   }));
 }
 
@@ -537,6 +580,10 @@ export function radarRow(row: BoardRow): RadarRow {
     implied_value_usd: row.implied_value_usd,
     kind: row.kind,
     multiple: row.model.multiple,
+    call: row.call,
+    exit_target_usd: row.exit_target_usd,
+    exit_stop_usd: row.exit_stop_usd,
+    exit_days: row.exit_days,
   };
 }
 

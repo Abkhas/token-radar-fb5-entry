@@ -11,7 +11,7 @@
   if (!DATA || !FARM) return;
   var app = document.getElementById('app');
   var BAND = 14;
-  var state = { q: '', category: 'all', kind: 'all', sort: 'rank', dir: 1, selected: null };
+  var state = { q: '', category: 'all', kind: 'all', call: 'all', sort: 'rank', dir: 1, selected: null };
 
   // ---------------------------------------------------------------- formatting
   var exact = FARM.exact;
@@ -67,12 +67,14 @@
     if (params.get('p')) state.selected = params.get('p');
     if (params.get('category')) state.category = params.get('category');
     if (params.get('kind')) state.kind = params.get('kind');
+    if (params.get('call')) state.call = params.get('call');
   }
   function writeHash() {
     var params = new URLSearchParams();
     if (state.q) params.set('q', state.q);
     if (state.category !== 'all') params.set('category', state.category);
     if (state.kind !== 'all') params.set('kind', state.kind);
+    if (state.call !== 'all') params.set('call', state.call);
     if (state.selected) params.set('p', state.selected);
     var next = params.toString();
     window.history.replaceState(null, '', next ? '#' + next : window.location.pathname + window.location.search);
@@ -93,25 +95,46 @@
     );
   }
 
+  function countCall(call) { return DATA.rows.filter(function (r) { return r.call === call; }).length; }
+
   function cover() {
     var band = bandRows();
     var big = giants(band);
     var ab = DATA.fit.ablation;
     var size = ab[1] ? ab[1].factor : null;
     var tvlOnly = ab[0] ? ab[0].factor : null;
+    var c = DATA.coefficients;
     return el('section', { class: 'cover' },
       el('div', null,
         el('div', { class: 'kicker', text: 'pre-token protocols, scored from the snapshot alone' }),
         el('h1', null,
           'The giants the token rankings ',
           el('em', { text: 'never list' }),
-          '.'
+          ', and what to do about each.'
         ),
         el('p', { class: 'cover-lede' },
           'A protocol with no token has no price, so no token ranking can hold it. ',
           el('b', { text: String(DATA.watchlist_size) + ' watchlist protocols and ' + (DATA.board_size - DATA.watchlist_size) + ' below the floor' }),
-          ' are scored by one fitted model: a size curve, peer odds, a growth tilt, an age prior, and a ghost factor that keeps a wrapped mirror from posing as a launch. ',
-          'Ranks ', el('b', { text: '12 to 14' }), ' are marked in the leap band: launch-kind giants a token list has no column for.'
+          ' are scored by one fitted model, and every row gets a call you can act on: ',
+          el('b', { text: countCall('ENTER') + ' enter, ' + countCall('WAIT') + ' wait, ' + countCall('SKIP') + ' skip' }),
+          ', each with its trigger and its exit written in numbers. Ranks ', el('b', { text: '12 to 14' }),
+          ' are marked in the leap band: launch-kind giants a token list has no column for.'
+        ),
+        el('div', { class: 'expose' },
+          el('div', { class: 'expose-block' },
+            el('span', { class: 'expose-label', text: 'The model, exposed' }),
+            el('code', { text: 'mult = 10^(size + peer + growth) x age x ghost' }),
+            el('code', { class: 'dim', text: 'size = ' + fixed(c.median_mcap_log, 2) + ' + ' + fixed(c.slope, 3) + ' x (log10 TVL - ' + fixed(c.median_tvl_log, 2) + ')' }),
+            el('code', { class: 'dim', text: 'growth = ' + fixed(c.growth_w, 3) + ' x clamp(chg7d/100)   age = 0.7..1.0 x 10^(' + fixed(c.age_k, 3) + ' x (log10 age - 2.5))' }),
+            el('code', { class: 'dim', text: 'ghost = 1 launch / ' + c.ghost.derivative + ' mirror / ' + c.ghost.exchange + ' exchange' })
+          ),
+          el('div', { class: 'expose-block' },
+            el('span', { class: 'expose-label', text: 'The farm, exposed' }),
+            el('code', { text: 'capital from TVL, hold from age, action from category' }),
+            el('code', { class: 'dim', text: 'ten steps: five before the token, five after it' }),
+            el('code', { class: 'dim', text: 'call = ENTER if growth, age and odds pass; WAIT if some do; SKIP if none' }),
+            el('code', { class: 'dim', text: 'exit = a third at 3x the implied value, a stop at 65% of TVL, a hold-day clock' })
+          )
         )
       ),
       el('div', { class: 'stats' },
@@ -174,6 +197,7 @@
     var q = state.q.trim().toLowerCase();
     return DATA.rows.filter(function (r) {
       if (state.kind !== 'all' && r.kind !== state.kind) return false;
+      if (state.call !== 'all' && r.call !== state.call) return false;
       if (state.category !== 'all' && (r.category || 'Other') !== state.category) return false;
       if (q) {
         var hay = [r.name, r.slug, r.category || '', (r.chains || []).join(' '), r.kind].join(' ').toLowerCase();
@@ -221,10 +245,18 @@
           onclick: function () { state.kind = k; writeHash(); render(); } });
       })
     );
+    var calls = ['all', 'ENTER', 'WAIT', 'SKIP'];
+    var callSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Filter by call' },
+      calls.map(function (k) {
+        return el('button', { type: 'button', 'aria-pressed': state.call === k ? 'true' : 'false', text: k,
+          onclick: function () { state.call = k; writeHash(); render(); } });
+      })
+    );
     return el('div', { class: 'controls', id: 'filters' },
       el('div', { class: 'field' }, el('label', { for: 'q', text: 'Search' }), search),
       el('div', { class: 'field' }, el('label', { for: 'category', text: 'Category' }), select),
       el('div', { class: 'field' }, el('span', { class: 'label', text: 'Record kind' }), seg),
+      el('div', { class: 'field' }, el('span', { class: 'label', text: 'Call' }), callSeg),
       el('span', { class: 'count', text: visibleRows().length + ' of ' + DATA.rows.length + ' rows' })
     );
   }
@@ -256,6 +288,7 @@
           el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') })
         )),
         el('td', null, el('span', { class: 'pill ' + r.kind, text: r.kind })),
+        el('td', null, el('span', { class: 'call ' + r.call.toLowerCase(), text: r.call })),
         el('td', { class: 'num', text: compact(r.tvl_usd) }),
         el('td', { class: 'num', text: age(r.age_days) }),
         el('td', null, el('div', { class: 'implied' },
@@ -273,6 +306,7 @@
             sortHeader('rank', 'Rank'),
             sortHeader('name', 'Protocol'),
             el('th', { scope: 'col', text: 'Kind' }),
+            el('th', { scope: 'col', text: 'Call' }),
             sortHeader('tvl', 'TVL'),
             sortHeader('age', 'Age'),
             sortHeader('rank', 'Implied value'),
@@ -389,7 +423,7 @@
   function forkCard() {
     var row = state.selected ? DATA.rows.filter(function (r) { return r.slug === state.selected; })[0] : DATA.rows[0];
     if (!row) row = DATA.rows[0];
-    var steps = FARM.farmFork(row, { kind: row.kind, age: row.age_days });
+    var steps = FARM.farmFork(row, { kind: row.kind, age: row.age_days, exit: FARM.exitRule(row, FARM.terms(row, DATA.coefficients, DATA.as_of), row.age_days) });
     return el('div', { class: 'card' },
       el('h3', null, 'Farm fork', el('span', { text: row.name })),
       el('p', { class: 'why', text: 'Ten steps derived from the row\'s own record: capital from its TVL, hold from its age, action from its category and chain. Five before the token, five after it. The plan forks on the kind: a launch farms a claim, a mirror farms the underlying, an exchange farms a venue.' }),
@@ -422,7 +456,7 @@
     dialog.textContent = '';
     var t = FARM.terms(row, DATA.coefficients, DATA.as_of);
     var same = t.implied === row.implied_value_usd;
-    var steps = FARM.farmFork(row, { kind: row.kind, age: row.age_days });
+    var steps = FARM.farmFork(row, { kind: row.kind, age: row.age_days, exit: FARM.exitRule(row, t, row.age_days) });
     dialog.appendChild(el('div', { class: 'detail-head' },
       el('div', null,
         el('span', { class: 'kicker', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + ' · ' + row.kind }),
@@ -444,6 +478,30 @@
         el('div', { class: 'sum' }, el('span', { text: 'implied value' }), el('b', { text: exact(t.implied) }))
       ),
       el('p', { class: 'match', text: same ? 'the page recomputed this row from radar.js: the same number board.json carries (' + exact(row.implied_value_usd) + ')' : 'the page recomputed ' + exact(t.implied) + ', but board.json carries ' + exact(row.implied_value_usd) + ': the data would be stale' })
+    ));
+    var v = FARM.verdict(row, t);
+    var x = FARM.exitRule(row, t, row.age_days);
+    dialog.appendChild(el('section', { class: 'section' },
+      el('h3', null, 'The call', el('span', { class: 'call ' + v.call.toLowerCase(), text: v.call })),
+      el('div', { class: 'checks' },
+        v.checks.map(function (c) {
+          return el('div', { class: 'check ' + (c.pass === true ? 'pass' : c.pass === false ? 'fail' : 'unknown') },
+            el('b', { text: c.key }),
+            el('span', { text: c.text })
+          );
+        })
+      ),
+      el('p', { class: 'why', text: v.why }),
+      el('p', { class: 'trigger', text: v.trigger })
+    ));
+    dialog.appendChild(el('section', { class: 'section' },
+      el('h3', { text: 'The exit rule' }),
+      el('div', { class: 'eq' },
+        term('target ladder', x.target_mult + 'x and ' + x.target_mult * 2 + 'x the implied value (' + compact(x.target_usd) + ')'),
+        term('stop', 'TVL under ' + compact(x.stop_usd) + ' for two snapshots'),
+        term('clock', x.days + ' days with no claim'),
+        el('div', { class: 'sum' }, el('span', { text: 'the rule' }), el('b', { text: x.text }))
+      )
     ));
     dialog.appendChild(el('section', { class: 'section' },
       el('h3', { text: 'Farm fork: five before, five after' }),
