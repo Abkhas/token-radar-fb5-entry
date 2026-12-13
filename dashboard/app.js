@@ -163,7 +163,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
             el('code', { class: 'dim', text: 'capital $50 under $100M TVL, $100 to $1B, $150 to $5B, $250 above' }),
             el('code', { class: 'dim', text: 'gas $' + econ.gas + ' up front, $' + econ.weekly_gas + ' a week for ' + econ.weeks }),
             el('code', { class: 'dim', text: 'rank 1 ladder ' + compact(econ.target) + ' and ' + compact(econ.target2) + '; stop ' + compact(econ.stop) + '; clock ' + econ.days + ' days' }),
-            el('code', { class: 'dim', text: 'rank 1 nets ' + signed(top.net_per_hour) + ' an hour at a 0.1% claim (' + signed(top.net_usd) + ' over ' + top.hours + ' hours); clearing $10 an hour takes a $' + topNet.break_even + ' claim' })
+            el('code', { class: 'dim', text: 'rank 1 nets ' + signed(top.net_per_hour) + ' an hour at a ' + (FARM.claimShare * 100) + '% claim (' + signed(top.net_usd) + ' over ' + top.hours + ' hours); clearing $10 an hour takes a $' + topNet.break_even + ' claim' })
           ),
           el('div', { class: 'expose-block' },
             el('span', { class: 'expose-label', text: 'The record, exposed' }),
@@ -505,7 +505,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
       var kids = list.children;
       for (var i = 0; i < kids.length; i++) kids[i].setAttribute('data-on', String(i + 1) === String(r.day) ? 'true' : 'false');
       var on = kids[r.day - 1];
-      if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+      if (on && on.scrollIntoView && dialog.open) on.scrollIntoView({ block: 'nearest' });
     }
     var slider = el('input', { type: 'range', min: '1', max: String(last), value: String(at.day), 'aria-label': 'Farm day' });
     slider.addEventListener('input', function () { paint(Number(slider.value)); });

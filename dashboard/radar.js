@@ -397,6 +397,7 @@
     farmFork: farmFork,
     capitalFor: capitalFor,
     holdDaysFor: holdDaysFor,
+    claimShare: CLAIM_SHARE,
     farmEconomics: farmEconomics,
     farmNet: farmNet,
     planHours: planHours,
