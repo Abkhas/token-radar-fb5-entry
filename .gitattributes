@@ -1,0 +1,3 @@
+# Text stays LF in the tree and on checkout: the dossier is built from these bytes, and a
+# CRLF checkout would push it over the 65,536-byte text cap.
+* text=auto eol=lf
