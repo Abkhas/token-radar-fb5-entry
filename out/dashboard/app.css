@@ -21,7 +21,10 @@ a { color: var(--signal); }
 .brand b { font-family: var(--font-body); font-size: 21px; letter-spacing: -0.01em; }
 .brand span { color: var(--muted); font-size: 12px; font-family: var(--font-num); }
 .mast-meta { display: flex; flex-wrap: wrap; gap: var(--s4); color: var(--muted); font-size: 12px; font-family: var(--font-num); }
-.cover { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.75fr); gap: var(--s6); padding: var(--s6) 0 var(--s5); }
+.cover { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr); gap: var(--s6); padding: var(--s6) 0 var(--s5); }
+.cover-side { display: grid; gap: var(--s3); align-content: start; }
+.cover-side .desk { margin-top: 0; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--card); }
+.desk h3 span { margin-left: var(--s2); color: var(--muted); font-family: var(--font-num); font-size: 11px; font-weight: 400; }
 .kicker { font-family: var(--font-num); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--signal); }
 .cover h1 { margin-top: var(--s3); }
 .cover h1 em { font-style: normal; color: var(--signal); }
@@ -117,7 +120,7 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--signal) 9%
 .desk-nav { margin-top: var(--s3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .desk-nav input[type="range"] { flex: 1 1 200px; accent-color: var(--signal); }
 .desk-out { margin-top: var(--s3); }
-.desk-days { margin-top: var(--s3); display: grid; gap: 2px; max-height: 240px; overflow-y: auto; }
+.desk-days { margin-top: var(--s3); display: grid; gap: 2px; max-height: 168px; overflow-y: auto; }
 .desk-days button { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: var(--s2); align-items: baseline; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: 6px; background: var(--card); text-align: left; font-size: 12px; }
 .desk-days button[data-on="true"] { border-color: var(--signal); background: color-mix(in srgb, var(--signal) 8%, var(--card)); }
 .desk-days b, .desk-days i { font-family: var(--font-num); font-style: normal; }

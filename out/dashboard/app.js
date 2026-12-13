@@ -116,6 +116,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     econ.stop = topExit.stop_usd;
     econ.days = topExit.days;
     var topNet = FARM.farmNet(top.implied_value_usd, FARM.capitalFor(top.tvl_usd), Math.max(1, Math.ceil(FARM.holdDaysFor(top.age_days) / 7)), top.hours);
+    var topT = FARM.terms(top, c, DATA.as_of);
     var topDesk = FARM.deskFor(top, { kind: top.kind, age: top.age_days, implied: top.implied_value_usd });
     var firstPlus = topDesk.days.filter(function (d) { return d.net >= 0; })[0];
     return el('section', { class: 'cover' },
@@ -131,7 +132,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
           el('b', { text: String(DATA.watchlist_size) + ' watchlist protocols and ' + (DATA.board_size - DATA.watchlist_size) + ' below the floor' }),
           ' are scored by one fitted model, and every row carries a call: ',
           el('b', { text: countCall('ENTER') + ' enter, ' + countCall('WAIT') + ' wait, ' + countCall('SKIP') + ' skip' }),
-          '. Open a row for its farm desk: a slider over its days, and a CSV export of every day.'
+          '. The farm desk on this cover is rank 1\'s: a slider over its days, and a CSV export of every day.'
         ),
         el('div', { class: 'expose' },
           proofBlock(),
@@ -169,11 +170,11 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
             el('span', { class: 'expose-label', text: 'The record, exposed' }),
             el('code', { text: 'deterministic: no clock, no network, no randomness, so the same snapshot writes the same bytes' }),
             el('code', { class: 'dim', text: 'one scorer: main.ts and this page run the same radar.js, and the proof is that scorer run again' }),
-            el('code', { class: 'dim', text: 'a farm desk per row: a day slider and a CSV export of every day' }),
             el('code', { class: 'dim', text: 'authored in the recorded session the transcript bundle carries, its manifest at the head commit' })
           )
         )
       ),
+      el('div', { class: 'cover-side' },
       el('div', { class: 'stats' },
         el('div', { class: 'stat' },
           el('b', { text: DATA.watchlist_size + ' / ' + DATA.watchlist_size }),
@@ -184,8 +185,8 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
           el('span', { text: 'pre-token rows scored, ' + DATA.early_size + ' below the floor' })
         ),
         el('div', { class: 'stat' },
-          el('b', { text: firstPlus ? 'day ' + firstPlus.day : '-' }),
-          el('span', { text: 'rank 1\'s desk turns net-positive, of ' + topDesk.days.length + ' days' })
+          el('b', { text: signed(topDesk.days[topDesk.days.length - 1].net) }),
+          el('span', { text: 'rank 1\'s net by the last of its ' + topDesk.days.length + ' desk days' + (firstPlus ? ', net-positive from day ' + firstPlus.day : '') })
         ),
         el('div', { class: 'stat' },
           el('b', { text: String(DATA.fit.live_count) }),
@@ -195,6 +196,8 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
           el('b', { text: size === null ? '' : 'x' + size }),
           el('span', { text: 'held-out median factor error, against x' + tvlOnly + ' for TVL alone: the size curve is the one term that clearly earns its place' })
         )
+      ),
+      deskSection(top, topT)
       )
     );
   }
@@ -464,7 +467,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
         term('break-even', 'a ' + exact(n.break_even) + ' claim clears $10 an hour')
       )
     ));
-    dialog.appendChild(deskSection(row, t));
     dialog.appendChild(el('section', { class: 'section' },
       el('h3', { text: 'Farm fork: five before, five after' }),
       el('ol', { class: 'steps' },
@@ -503,8 +505,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
       ));
       var kids = list.children;
       for (var i = 0; i < kids.length; i++) kids[i].setAttribute('data-on', String(i + 1) === String(r.day) ? 'true' : 'false');
-      var on = kids[r.day - 1];
-      if (on && on.scrollIntoView && dialog.open) on.scrollIntoView({ block: 'nearest' });
     }
     var slider = el('input', { type: 'range', min: '1', max: String(last), value: String(at.day), 'aria-label': 'Farm day' });
     slider.addEventListener('input', function () { paint(Number(slider.value)); });
