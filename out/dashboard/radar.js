@@ -1,4 +1,4 @@
-// The radar's one scorer and farm fork, shared by main.ts and the page (UMD: FARM or module.exports).
+// The radar's one scorer and farm fork, shared by main.ts and the page (UMD).
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -59,7 +59,6 @@
       growth: growth,
       age_term: ageTerm,
       ghost: ghost,
-      base: predicted,
       mult: mult,
       implied: implied,
     };
@@ -97,6 +96,11 @@
     return (n >= 0 ? '+' : '') + n.toFixed(1) + '%';
   }
 
+  // The row's own record in one clause: size, drift and how long it has run without a token.
+  function recordOf(p, age) {
+    return compact(p.tvl_usd) + ' of TVL, ' + (p.change_7d === null ? 'no seven-day change on record' : pct(p.change_7d) + ' over seven days') + ', ' + (age === null ? 'no listing date on record' : age + ' days without a token');
+  }
+
   // ---- the farm fork
 
   function capitalFor(tvl) {
@@ -121,7 +125,6 @@
       weeks: weeks,
       weekly_gas: 2,
       gas_cost: gasCost,
-      total_cost: gasCost,
       position: capital + gasCost,
     };
   }
@@ -190,7 +193,8 @@
     var claim = Math.round(implied * CLAIM_SHARE);
     var end = weeks * 7;
     var gasAt = function (day) { return gas + 2 * Math.min(weeks, Math.ceil(day / 7)); };
-    var earnAt = function (day) { return Math.round(claim * Math.min(1, day / end)); };
+    // Nothing is earned before the claim day: the claim lands whole, then vests outside this window.
+    var earnAt = function (day) { return day < end - 1 ? 0 : claim; };
     var noteAt = function (d) {
       var due = [];
       for (var i = 0; i < DAY_PLAN.length; i++) {
@@ -203,12 +207,15 @@
     };
     var days = [];
     for (var d = 1; d <= end; d++) days.push({ day: d, note: noteAt(d), gas: gasAt(d), earn: earnAt(d), net: earnAt(d) - gasAt(d) });
+    var payback = null;
+    for (var i = 0; i < days.length; i++) if (days[i].net >= 0) { payback = days[i].day; break; }
     return {
       slug: p.slug,
       capital: capital,
       weeks: weeks,
       claim: claim,
       gas: gas,
+      payback: payback,
       days: days,
       at: function (day) {
         return days[clamp(Math.round(day), 1, days.length) - 1];
@@ -318,6 +325,7 @@
     var chain = chainOf(p);
     var capital = capitalFor(p.tvl_usd);
     var hold = holdDaysFor(ctx.age);
+    var weeks = Math.max(1, Math.ceil(hold / 7));
     var gas = capital >= 150 ? 8 : 4;
     var name = p.name;
     var kind = ctx.kind;
@@ -343,7 +351,7 @@
       return settle([
         'Use a fresh wallet for this position, seed offline, never the one holding long-term funds. Cost: about $0, plus gas for the first transaction. Time: 5 minutes.',
         'Fund it with $' + capital + ' on ' + chain + ' and keep a $' + gas + ' gas buffer. Cost: $' + capital + ' plus $' + gas + ' of gas. Time: 15 minutes.',
-        name + ' is a wrapped or staked product, so there is no launch to farm: ' + action + ' Cost: the deposit plus gas. Time: 15 minutes.',
+        name + ' is a wrapped or staked product, so there is no launch to farm: ' + action + ' The record: ' + recordOf(p, ctx.age) + '. Cost: the deposit plus gas. Time: 15 minutes.',
         'Hold the receipt for ' + hold + ' days and check the redemption path once: how you unwind it matters more than the yield. Cost: $' + capital + ' stays in the position. Time: ' + hold + ' days.',
         'Read the issuer\'s terms: a wrapped or staked product rarely issues a token of its own, and a points campaign belongs to the issuer, not to ' + name + '. Cost: nothing. Time: 10 minutes.',
         'If the issuer announces a claim, use only the page it publishes and check the token address against its docs and the ' + chain + ' explorer. Cost: network fee only. Time: 10 minutes.',
@@ -354,7 +362,6 @@
       ]);
     }
 
-    var weeks = Math.max(1, Math.ceil(hold / 7));
     function settle(steps) {
       var n = farmNet(ctx.implied || 0, capital, weeks, planHours(steps, weeks));
       steps.push('The money: verdict ' + (ctx.call || 'WAIT') + '. A ' + (n.share * 100) + '% claim of the ' + compact(ctx.implied || 0) + ' implied value is ' + money(n.claim) + ', less ' + money(n.gas_cost) + ' of gas over ' + n.hours + ' hours: net ' + signed(n.net) + ', ' + signed(n.per_hour) + ' an hour. Clearing $' + WAGE + ' an hour takes a ' + money(n.break_even) + ' claim. Cost: the gas above. Time: the hours above.');
@@ -371,7 +378,7 @@
     return settle([
       'Open a fresh wallet for this farm only, its seed backed up offline, and never reuse one that holds long-term funds. Cost: about $0, plus a few dollars of gas. Time: 5 minutes.',
       'Fund it with $' + capital + ' on ' + chain + ' and keep a $' + gas + ' gas buffer, because ' + name + ' charges fees in the chain\'s own token. Cost: $' + capital + ' of capital plus about $' + gas + ' of gas. Time: 15 minutes.',
-      action + ' Cost: $' + capital + ' plus about $' + gas + ' of gas. Time: 15 minutes to set up.',
+      action + ' The record: ' + recordOf(p, ctx.age) + '. Cost: $' + capital + ' plus about $' + gas + ' of gas. Time: 15 minutes to set up.',
       'Repeat one qualifying action every week for ' + hold + ' days - a deposit, a borrow, a swap or a vote - so the activity lands in more than one snapshot. Cost: about $2 of gas a week. Time: 10 minutes a week, ' + hold + ' days in all.',
       'Before you withdraw, open ' + name + '\'s own points or rewards page, claim only from the link it publishes, and never pay to claim. Cost: nothing to check. Time: 10 minutes.',
       'At launch, claim only on ' + name + '\'s official claim page, and check the token address against its docs and the ' + chain + ' explorer before you sign. Cost: network fee only. Time: 10 minutes.',

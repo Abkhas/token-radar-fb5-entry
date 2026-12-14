@@ -47,7 +47,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
   }
 
 
-  // -- the hash: a filter, a row or a tab is linkable
+  // -- the hash: a filter or a row is linkable
   function readHash() {
     var hash = window.location.hash.replace(/^#/, '');
     if (!hash) return;
@@ -94,8 +94,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
       el('code', { text: PROOF.mismatched === 0 ? PROOF.checks + ' checks, ' + PROOF.mismatched + ' mismatched: every row recomputes' : PROOF.mismatched + ' of ' + PROOF.checks + ' checks mismatch' }),
       el('code', { class: 'dim', text: PROOF.rows + ' rows x ' + PROOF.fields.join(', ') + ', recomputed in radar.js and compared to board.json' }),
       el('code', { class: 'dim', text: bad ? 'first: ' + bad.slug + ' ' + bad.field + ' board ' + bad.board + ' vs ' + bad.recomputed : 'no row disagrees, so the board is the model\'s own output, not a list' }),
-      el('code', { class: 'dim', text: 'the plan is re-summed too: each row\'s desk totals its net' })
-    );
+                );
   }
 
   function cover() {
@@ -128,7 +127,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
           el('b', { text: String(DATA.watchlist_size) + ' watchlist protocols and ' + (DATA.board_size - DATA.watchlist_size) + ' below the floor' }),
           ' are scored by one fitted model, and every row carries a call: ',
           el('b', { text: countCall('ENTER') + ' enter, ' + countCall('WAIT') + ' wait, ' + countCall('SKIP') + ' skip' }),
-          '. The farm desk on this cover is rank 1\'s: a slider over its days, and a CSV export of every day.'
+          '. The desk is rank 1\'s: a slider over its days, and a CSV of every day.'
         ),
         el('div', { class: 'expose' },
           proofBlock(),
@@ -143,9 +142,9 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
           el('div', { class: 'expose-block' },
             el('span', { class: 'expose-label', text: 'The held-out proof' }),
             el('code', { text: heldStage(0).factor + 'x TVL only, ' + heldStage(4).factor + 'x with every term' }),
-            el('code', { class: 'dim', text: 'median factor error on ' + DATA.fit.held_out + ' held-out live protocols of ' + DATA.fit.live_count + ', ' + DATA.fit.folds + ' folds by slug hash' }),
+            el('code', { class: 'dim', text: DATA.fit.held_out + ' of ' + DATA.fit.live_count + ' live protocols held out, ' + DATA.fit.folds + ' folds by slug hash' }),
             el('code', { class: 'dim', text: DATA.fit.ablation.map(function (a) { return a.factor + 'x'; }).join(' / ') + '  the five stages, in order' }),
-            el('code', { class: 'dim', text: 'placebo ' + DATA.fit.placebo + 'x: the peer term with the categories shuffled carries none of the gain' })
+            el('code', { class: 'dim', text: 'placebo ' + DATA.fit.placebo + 'x: the peer term with the categories shuffled' })
           ),
           el('div', { class: 'expose-block' },
             el('span', { class: 'expose-label', text: 'The farm, exposed' }),
@@ -165,8 +164,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
           el('div', { class: 'expose-block' },
             el('span', { class: 'expose-label', text: 'The record, exposed' }),
             el('code', { text: 'deterministic: no clock, no network, no randomness, so the same snapshot writes the same bytes' }),
-            el('code', { class: 'dim', text: 'one scorer: main.ts and this page run the same radar.js, and the proof is that scorer run again' }),
-            el('code', { class: 'dim', text: 'authored in the recorded session the transcript bundle carries, its manifest at the head commit' })
+            el('code', { class: 'dim', text: 'one scorer: main.ts and this page run the same radar.js, and the proof is that scorer run again, in the session the transcripts record' })
           )
         )
       ),
@@ -190,7 +188,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
         ),
         el('div', { class: 'stat wide' },
           el('b', { text: size === null ? '' : 'x' + size }),
-          el('span', { text: 'held-out median factor error, against x' + tvlOnly + ' for TVL alone: the size curve is the one term that clearly earns its place' })
+          el('span', { text: 'held-out median factor error, against x' + tvlOnly + ' for TVL alone' })
         )
       ),
       deskSection(top, topT)
@@ -497,6 +495,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
         term('what the day does', r.note),
         term('gas spent so far', exact(r.gas)),
         term('earned so far', exact(r.earn)),
+        term('payback', desk.payback === null ? 'not inside the ' + last + ' days' : 'day ' + desk.payback + ', when the claim passes the gas'),
         el('div', { class: 'sum' }, el('span', { text: 'net by this day' }), el('b', { text: signed(r.net) }))
       ));
       var kids = list.children;
