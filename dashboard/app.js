@@ -113,7 +113,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     var topNet = FARM.farmNet(top.implied_value_usd, FARM.capitalFor(top.tvl_usd), Math.max(1, Math.ceil(FARM.holdDaysFor(top.age_days) / 7)), top.hours);
     var topT = FARM.terms(top, c, DATA.as_of);
     var topDesk = FARM.deskFor(top, { kind: top.kind, age: top.age_days, implied: top.implied_value_usd });
-    var firstPlus = topDesk.days.filter(function (d) { return d.net >= 0; })[0];
     return el('section', { class: 'cover' },
       el('div', null,
         el('div', { class: 'kicker', text: 'pre-token protocols, scored from the snapshot alone' }),
@@ -180,7 +179,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
         ),
         el('div', { class: 'stat' },
           el('b', { text: signed(topDesk.days[topDesk.days.length - 1].net) }),
-          el('span', { text: 'rank 1\'s net by the last of its ' + topDesk.days.length + ' desk days' + (firstPlus ? ', net-positive from day ' + firstPlus.day : '') })
+          el('span', { text: 'rank 1\'s net by the last of its ' + topDesk.days.length + ' desk days' + (topDesk.payback === null ? '' : ', net-positive from day ' + topDesk.payback) })
         ),
         el('div', { class: 'stat' },
           el('b', { text: String(DATA.fit.live_count) }),
@@ -308,7 +307,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
         el('td', { class: 'num', text: 'x' + fixed(r.multiple, r.multiple < 1 ? 3 : 2) }),
         el('td', { class: 'num' },
           el('b', { text: signed(r.net_per_hour) + '/h' }),
-          el('span', { class: 'sub', text: signed(r.net_usd) + ' net' })
+          el('span', { class: 'sub', text: signed(r.net_usd) + ' net, payback ' + (r.payback_day === null ? 'none' : 'd' + r.payback_day) })
         )
       ));
     });
@@ -341,7 +340,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     var hi = Math.max.apply(null, slopes);
     return el('div', { class: 'card' },
       el('h3', null, 'Coefficients', el('span', { text: 'fitted here, from the snapshot' })),
-      el('p', { class: 'why', text: 'A binned-median line through the ' + DATA.fit.live_count + ' live-token protocols, then peer, growth and age on what it leaves. Five folds by slug hash; only the ghost factors and the clamps are hand-set.' }),
       el('div', { class: 'coef' },
         el('div', null, el('span', { text: 'slope' }), el('b', { text: fixed(c.slope, 3) })),
         el('div', null, el('span', { text: 'median TVL, log10' }), el('b', { text: fixed(c.median_tvl_log, 2) })),
@@ -375,7 +373,6 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     var worst = rows[0];
     return el('div', { class: 'card' },
       el('h3', null, 'Held-out ablation', el('span', { text: 'lower is better' })),
-      el('p', { class: 'why', text: 'Median factor error on the held-out fold, one term at a time.' }),
       el('div', { class: 'ablation' }, bars),
       el('p', { class: 'why', text: 'TVL alone misses by x' + fixed(worst.factor, 2) + '; the size curve brings it to x' + fixed(best.factor, 2) + '. The peer, growth and age terms land within noise, and the shuffled-peer placebo beats the real peer term: ' + DATA.fit.live_count + ' live protocols say the ghost factors, not the peer odds, carry the multiple.' })
     );
@@ -405,7 +402,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     var steps = FARM.farmFork(row, { kind: row.kind, age: row.age_days, exit: FARM.exitRule(row, t, row.age_days), implied: t.implied, call: row.call });
     dialog.appendChild(el('div', { class: 'detail-head' },
       el('div', null,
-        el('span', { class: 'kicker', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + ' · ' + row.kind }),
+        el('span', { class: 'kicker', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + ' · ' + row.kind + ' · payback ' + (row.payback_day === null ? 'none' : 'day ' + row.payback_day) }),
         el('h2', { id: 'detail-title', text: row.name }),
         el('p', { class: 'sub', text: (row.category || 'Other') + ' on ' + (row.chains && row.chains.length ? row.chains.join(', ') : 'an unnamed chain') })
       ),
@@ -462,7 +459,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
       )
     ));
     dialog.appendChild(el('section', { class: 'section' },
-      el('h3', { text: 'Farm fork: five before, five after' }),
+      el('h3', null, 'Farm fork: five before, five after', el('span', { text: steps.length + ' steps, ' + FARM.holdDaysFor(row.age_days) + ' days' })),
       el('ol', { class: 'steps' },
         steps.map(function (s) {
           var at = s.indexOf(' Cost: ');
@@ -483,7 +480,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
   function deskSection(row, t) {
     var desk = FARM.deskFor(row, { kind: row.kind, age: row.age_days, implied: t.implied });
     var last = desk.days.length;
-    var at = desk.at(state.day || 1);
+    var at = desk.at(state.day || desk.payback || 1);
     var out = el('div', { class: 'desk-out' });
     var list = el('div', { class: 'desk-days' });
     function paint(day) {
@@ -494,8 +491,8 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
         term('day', r.day + ' of ' + last + ' (' + desk.weeks + ' weeks)'),
         term('what the day does', r.note),
         term('gas spent so far', exact(r.gas)),
-        term('earned so far', exact(r.earn)),
-        term('payback', desk.payback === null ? 'not inside the ' + last + ' days' : 'day ' + desk.payback + ', when the claim passes the gas'),
+        term('accrued so far', exact(r.earn)),
+        term('payback', desk.payback === null ? 'not inside the ' + last + ' days' : 'day ' + desk.payback + ', when the accrued claim passes the gas'),
         el('div', { class: 'sum' }, el('span', { text: 'net by this day' }), el('b', { text: signed(r.net) }))
       ));
       var kids = list.children;
@@ -524,7 +521,7 @@ if (typeof globalThis !== 'undefined') globalThis.DATA = globalThis.DATA || (typ
     paint(at.day);
     return el('section', { class: 'section desk' },
       el('h3', null, 'The farm desk', el('span', { text: 'day by day' })),
-      el('p', { class: 'why', text: 'Gas and the claim build from the row\'s capital, weeks and share; the export writes every day.' }),
+      el('p', { class: 'why', text: 'The claim accrues over the row\'s weeks and the gas builds with them; the export writes every day.' }),
       nav,
       out,
       list

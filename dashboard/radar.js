@@ -192,9 +192,10 @@
     var implied = ctx.implied || 0;
     var claim = Math.round(implied * CLAIM_SHARE);
     var end = weeks * 7;
+    var start = Math.min(7, end - 1);
     var gasAt = function (day) { return gas + 2 * Math.min(weeks, Math.ceil(day / 7)); };
-    // Nothing is earned before the claim day: the claim lands whole, then vests outside this window.
-    var earnAt = function (day) { return day < end - 1 ? 0 : claim; };
+    // The claim vests from the first weekly epoch to the last day, so a day shows the part earned by then.
+    var earnAt = function (day) { return day <= start ? 0 : Math.round(claim * (day - start) / (end - start)); };
     var noteAt = function (d) {
       var due = [];
       for (var i = 0; i < DAY_PLAN.length; i++) {
@@ -203,7 +204,8 @@
         var on = slot === 'work' ? d % 7 === 0 : slot === 'check' ? d % 14 === 0 : slot === 'claim' ? d === end - 1 : slot === 'hold' || slot === 'ladder' || slot === 'exit' ? d === end : d === row[0];
         if (on) due.push(row[2]);
       }
-      return due.length > 0 ? due.join('; ') : 'Hold the position; no action due.';
+      if (due.length > 0) return due.join('; ');
+      return d > start ? 'The claim accrues; no action due.' : 'Hold the position; no action due.';
     };
     var days = [];
     for (var d = 1; d <= end; d++) days.push({ day: d, note: noteAt(d), gas: gasAt(d), earn: earnAt(d), net: earnAt(d) - gasAt(d) });
@@ -221,7 +223,7 @@
         return days[clamp(Math.round(day), 1, days.length) - 1];
       },
       csv: function () {
-        var lines = ['slug,day,note,gas_usd,earned_usd,net_usd'];
+        var lines = ['slug,day,note,gas_usd,accrued_usd,net_usd'];
         days.forEach(function (r) {
           lines.push([p.slug, r.day, '"' + r.note.replace(/"/g, '""') + '"', r.gas, r.earn, r.net].join(','));
         });
@@ -235,16 +237,15 @@
   function verifyBoard(rows, coef, asOf) {
     var bad = [];
     var count = 0;
-    var fields = ['implied_value_usd', 'kind', 'multiple', 'net_usd', 'hours', 'net_per_hour', 'desk_net'];
+    var fields = ['implied_value_usd', 'kind', 'multiple', 'net_usd', 'hours', 'net_per_hour', 'payback_day'];
     rows.forEach(function (r) {
       var t = terms(r, coef, asOf);
       var weeks = Math.max(1, Math.ceil(holdDaysFor(r.age_days) / 7));
       var n = farmNet(t.implied, capitalFor(r.tvl_usd), weeks, r.hours);
-      var days = deskFor(r, { kind: r.kind, age: r.age_days, implied: t.implied }).days;
-      var mine = { implied_value_usd: t.implied, kind: t.kind === 'trading' ? 'exchange' : t.kind, multiple: Math.round(t.mult * 1e6) / 1e6, net_usd: n.net, hours: n.hours, net_per_hour: n.per_hour, desk_net: days[days.length - 1].net };
+      var desk = deskFor(r, { kind: r.kind, age: r.age_days, implied: t.implied });
+      var mine = { implied_value_usd: t.implied, kind: t.kind === 'trading' ? 'exchange' : t.kind, multiple: Math.round(t.mult * 1e6) / 1e6, net_usd: n.net, hours: n.hours, net_per_hour: n.per_hour, payback_day: desk.payback };
       fields.forEach(function (f) {
-        var board = f === 'desk_net' ? r.net_usd : r[f];
-        if (board !== mine[f]) { count++; if (bad.length < 5) bad.push({ slug: r.slug, field: f, board: board, recomputed: mine[f] }); }
+        if (r[f] !== mine[f]) { count++; if (bad.length < 5) bad.push({ slug: r.slug, field: f, board: r[f], recomputed: mine[f] }); }
       });
     });
     return { rows: rows.length, fields: fields, checks: rows.length * fields.length, mismatched: count, first: bad };

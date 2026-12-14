@@ -169,6 +169,7 @@ export interface BoardRow {
   net_usd: number;
   hours: number;
   net_per_hour: number;
+  payback_day: number | null;
 }
 
 /** The dashboard's compact view of one row, with farm plans generated in the page. */
@@ -195,6 +196,7 @@ export interface RadarRow {
   net_usd: number;
   hours: number;
   net_per_hour: number;
+  payback_day: number | null;
 }
 
 /** A live-token protocol: it already trades, so the page shows the market's own value, not a model's. */
@@ -556,13 +558,14 @@ export function buildBoard(snapshot: Snapshot, coefficients: Coefficients): Boar
   }));
 }
 
-/** The plan's money for one scored row: its net, its hours and its net an hour. */
-function netOf(s: { p: SnapshotProtocol; t: Terms; age: number | null; call: Call; exit: Exit }): { net_usd: number; hours: number; net_per_hour: number } {
+/** The plan's money for one scored row: its net, its hours, its net an hour and its payback day. */
+function netOf(s: { p: SnapshotProtocol; t: Terms; age: number | null; call: Call; exit: Exit }): { net_usd: number; hours: number; net_per_hour: number; payback_day: number | null } {
   const capital = RADAR.capitalFor(s.p.tvl_usd);
   const weeks = Math.max(1, Math.ceil(RADAR.holdDaysFor(s.age) / 7));
   const steps = farmSteps(s.p, s.age, s.t.kind, s.exit, s.t.implied, s.call.call).map(stepText);
   const n = RADAR.farmNet(s.t.implied, capital, weeks, RADAR.planHours(steps, weeks));
-  return { net_usd: n.net, hours: n.hours, net_per_hour: n.per_hour };
+  const desk = RADAR.deskFor(s.p, { kind: s.t.kind, age: s.age, implied: s.t.implied });
+  return { net_usd: n.net, hours: n.hours, net_per_hour: n.per_hour, payback_day: desk.payback };
 }
 
 /** The live-token protocols, by market cap, for the dashboard's Live token view. */
@@ -607,6 +610,7 @@ export function radarRow(row: BoardRow): RadarRow {
     net_usd: row.net_usd,
     hours: row.hours,
     net_per_hour: row.net_per_hour,
+    payback_day: row.payback_day,
   };
 }
 
@@ -695,12 +699,14 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
     for (const s of steps) if (s.length < 20 || s.length > 600) return `${r.slug} has a farm step of ${s.length} characters`;
     if (!Number.isSafeInteger(r.implied_value_usd) || r.implied_value_usd <= 0) return `${r.slug} has implied value ${r.implied_value_usd}`;
     if (!Number.isFinite(r.net_per_hour) || r.hours <= 0) return `${r.slug} has net ${r.net_usd} over ${r.hours} hours`;
-    // The desk is the plan as days, so its last day must total the row's own net and its hours.
+    // The desk is the plan as days, so its last day must total the row's own net and its payback must be the row's.
     const weeks = Math.max(1, Math.ceil(RADAR.holdDaysFor(r.age_days) / 7));
     const claim = Math.round(r.implied_value_usd * DESK_CLAIM_SHARE);
     const capital = RADAR.capitalFor(r.tvl_usd);
     const gas = (capital >= 150 ? 8 : 4) + 2 * weeks;
     if (claim - gas !== r.net_usd) return `${r.slug} has net ${r.net_usd}, but its desk totals ${claim - gas}`;
+    const desk = RADAR.deskFor(r, { kind: r.kind, age: r.age_days, implied: r.implied_value_usd });
+    if (desk.payback !== r.payback_day) return `${r.slug} has payback day ${r.payback_day}, but its desk pays back on ${desk.payback}`;
   }
   return null;
 }
